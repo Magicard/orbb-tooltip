@@ -2,11 +2,19 @@
 
 This branch is based on Magicard/orbb-tooltip at `adbdd2056147cc723cb5d289fda4631be15d2856`. It adds bilingual item recognition and keeps the interface in English.
 
+## Install the Windows preview
+
+Get `ORBBToolTip-RU-Setup-x64.exe` from the [fork's releases](https://github.com/Lobseer/orb-tooltip-ru/releases). Close any running copy first. The installer adds **ORBB ToolTip RU** to the Start menu and includes both OCR models. If the Visual C++ runtime is missing, Microsoft’s installer opens. Windows Settings → Apps removes ORBB and preserves the shared user settings.
+
+Preview builds are unsigned. Keep browser and Windows protection on. If either blocks a download, leave it blocked and report the exact message and filename.
+
+## Building from source
+
 **The existing `lib/ocr/ocr_cpp.exe` is the upstream English-only scanner.** Pulling this branch updates its C++ source and adds the Russian model. The native scanner must be rebuilt before Russian OCR works. Electron Forge packages the scanner it finds on disk.
 
 ## Review and test
 
-The Windows preview archive received a reported antivirus warning. The affected file and cause are still unknown. This branch excludes the preview executable and archive. Keep protection enabled and leave any flagged files quarantined pending review. The code has not been verified in a live Tarkov session.
+A browser blocked an earlier preview ZIP. The affected file and cause are still unknown. This branch excludes the preview executable and archive. Keep protection enabled and leave any flagged files quarantined pending review. The code has not been verified in a live Tarkov session.
 
 The Russian language model comes from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/blob/87416418657359cb625c412a48b6e1d6d41c29bd/rus.traineddata). Its SHA-256 is `e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225`.
 
@@ -29,6 +37,23 @@ msbuild lib\ocr_cpp\ocr_cpp.vcxproj /p:Configuration=Release /p:Platform=x64 /p:
 ```
 
 For a verified build, `npm start` runs the development app. `npm run package` produces the portable folder under `out`.
+
+### Build the single-file installer
+
+Use NSIS 3.11 with x64 target support and put `makensis` on PATH. Rebuild both native projects with the same toolchain. The setup script uses the [Microsoft Visual C++ x64 redistributable](https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe) and checks its SHA-256. Save that file as `out/VC_redist.x64.exe`.
+
+```powershell
+msbuild lib\configure_screen\configure_screen.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+npm run package -- --platform=win32 --arch=x64
+Push-Location out\ORBBToolTip-win32-x64\resources\ocr
+try {
+  .\ocr_cpp.exe --check-languages
+  if ($LASTEXITCODE -ne 0) { throw "Both OCR models must load" }
+} finally { Pop-Location }
+node scripts/windows-setup.mjs
+```
+
+The installer and checksum are written to `out/setup`. For a clean staging directory set `ORBB_OCR_DIR` to an absolute directory named `ocr` containing the rebuilt helpers, runtime DLLs, language data, notices and scanning configuration. `ORBB_ELECTRON_ZIP_DIR` optionally points Forge to a verified local Electron archive directory. The default paths are unchanged.
 
 ## First run
 

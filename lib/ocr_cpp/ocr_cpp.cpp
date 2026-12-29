@@ -947,8 +947,32 @@ static void rtrim(std::string& s) {
 	}
 }
 
+static constexpr const char* tooltipLanguages = "eng+rus";
+
+// Packaging smoke test. Tesseract can return success with only one usable model.
+static int checkLanguages()
+{
+	auto tess = TessBaseAPICreate();
+	if (!tess) return 1;
+	bool english = false, russian = false;
+	if (TessBaseAPIInit3(tess, ".", tooltipLanguages) == 0) {
+		char** loaded = TessBaseAPIGetLoadedLanguagesAsVector(tess);
+		for (char** lang = loaded; lang && *lang; ++lang) {
+			cout << "Loaded " << *lang << endl;
+			english |= strcmp(*lang, "eng") == 0;
+			russian |= strcmp(*lang, "rus") == 0;
+		}
+		if (loaded) TessDeleteTextArray(loaded);
+	}
+	TessBaseAPIDelete(tess);
+	return english && russian ? 0 : 1;
+}
+
 int main(int argc, char* argv[])
 {
+	if (argc == 2 && strcmp(argv[1], "--check-languages") == 0)
+		return checkLanguages();
+
 	// Set DPI awareness to ensure cursor coordinates match actual screen pixels
 	SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
 	// Background helper: the game always gets the CPU first
@@ -1009,7 +1033,7 @@ int main(int argc, char* argv[])
 	// Electron starts the helper in its own directory. A relative model path
 	// also works when the Windows installation path contains Cyrillic.
 	auto tess = TessBaseAPICreate();
-	if (TessBaseAPIInit3(tess, ".", "eng+rus") != 0 &&
+	if (TessBaseAPIInit3(tess, ".", tooltipLanguages) != 0 &&
 		TessBaseAPIInit3(tess, ".", "eng") != 0) {
 		TessBaseAPIDelete(tess);
 		ReleaseDC(cachedDesktopWindow, cachedDesktopDC);

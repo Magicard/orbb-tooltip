@@ -12,9 +12,10 @@ import { rendererConfig } from "./webpack.renderer.config";
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    electronZipDir: process.env.ORBB_ELECTRON_ZIP_DIR,
     extraResource: [
       // Both language models ship beside ocr_cpp.exe.
-      "lib/ocr",
+      process.env.ORBB_OCR_DIR || "lib/ocr",
       "icon.ico",
       "maps",
       // "renderer/assets/item-scanned.wav",
