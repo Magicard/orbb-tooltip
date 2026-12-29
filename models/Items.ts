@@ -1,5 +1,5 @@
 import Item, { ItemTask } from "./Item";
-import MiniSearch, { SearchResult } from "minisearch";
+import MiniSearch from "minisearch";
 import TarkovMarketItem from "./TarkovMarketItem";
 import TaskData, { TrackerProgress, QuestEventMap } from "./TaskData";
 import {
@@ -7,6 +7,7 @@ import {
   TarkovDevTranslationsResponse,
 } from "./tarkovDevApi";
 import log from "electron-log";
+import { seasonPrice, SeasonFeed } from "./seasonPrices";
 import { GameMode } from "./UserConfig";
 
 // Item data comes from the flat-file JSON API that powers tarkov.dev
@@ -25,6 +26,9 @@ type TarkovDevItem = {
   id: string;
   name: string;
   shortName: string;
+  lastScan?: string;
+  basePrice?: number;
+  buyFromTrader?: { currency: string; price: number }[];
   width: number;
   height: number;
   avg24hPrice: number | null;
@@ -38,6 +42,7 @@ type TarkovDevItem = {
 type TarkovDevItemsResponse = {
   data: {
     items: Record<string, TarkovDevItem>;
+    fleaMarket?: { allowedCurrencies?: string[] };
   };
 };
 
@@ -51,8 +56,7 @@ type TarkovDevTradersResponse = {
 // exactly like digits, so M856A1 reads as MBS6AL. Folding both the catalogue
 // and what was read into one alphabet lets the two meet in the middle.
 //
-// Checked against the whole catalogue: no two differently named items fold
-// together, and any key that ever did would be dropped as ambiguous below.
+// Only use these substitutions after checking unmodified full names.
 const OCR_CONFUSABLES: Record<string, string> = {
   o: "0",
   b: "8",
@@ -63,11 +67,29 @@ const OCR_CONFUSABLES: Record<string, string> = {
   z: "2",
 };
 
+const LOOKALIKES: Record<string, string> = {
+  а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o",
+  р: "p", с: "c", т: "t", у: "y", х: "x", "×": "x",
+};
+
+function normalize(text: string): string {
+  return text.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function foldForOcr(text: string): string {
-  return text
-    .toLowerCase()
+  return normalize(text)
+    .replace(/[авеёкмнорстух×]/g, (letter) => LOOKALIKES[letter])
     .replace(/[a-z]/g, (letter) => OCR_CONFUSABLES[letter] ?? letter)
-    .replace(/[^a-z0-9]/g, "");
+    .replace(/[^a-zа-яё0-9]/g, "");
+}
+
+// Keep collisions as explicit misses so a later, weaker match cannot
+// silently choose one variant. Multiple aliases of the same ID are fine.
+type NameMap = Map<string, string | null>;
+function addAlias(index: NameMap, key: string, id: string) {
+  if (!key) return;
+  if (!index.has(key)) index.set(key, id);
+  else if (index.get(key) !== id) index.set(key, null);
 }
 
 // The digits 9 and 3 also read for each other ("M993" comes back "M333"),
@@ -88,7 +110,7 @@ function stripPriceTail(query: string): string {
   const tokens = query.trim().split(/\s+/);
   let end = tokens.length;
   while (end > 1 && /^[0-9oOeEsSiIl]{1,4}$/.test(tokens[end - 1])) end--;
-  if (end > 1 && /^[P\u20BD][0-9a-zA-Z]{1,6}$/.test(tokens[end - 1])) end--;
+  if (end > 1 && /^[PР₽€$][0-9a-zA-Zа-яА-Я]{1,6}$/.test(tokens[end - 1])) end--;
   else return query;
   return tokens.slice(0, end).join(" ");
 }
@@ -122,12 +144,13 @@ function withinOneEdit(a: string, b: string): boolean {
 export default class Items {
   items: Item[];
   searchIndex: MiniSearch;
-  // Folded item name -> item id, for reading through OCR damage. Ids, not
-  // objects: items are replaced wholesale on every refetch and a held
-  // reference would keep serving the old prices and quest states.
-  private foldedNames = new Map<string, { id: string; name: string }>();
-  // The same again with 9 and 3 merged, exact matches only
-  private foldedDigits = new Map<string, { id: string; name: string }>();
+  private byId = new Map<string, Item>();
+  private fullNames: NameMap = new Map();
+  private shortNames: NameMap = new Map();
+  private foldedNames: NameMap = new Map();
+  private foldedDigits: NameMap = new Map();
+  private byLength = new Map<number, string[]>();
+  private translations = new Map<GameMode, Record<string, string>>();
   // Repairs already logged, so hovering the same misread does not spam
   private loggedRepairs = new Map<string, number>();
   taskData: TaskData = new TaskData();
@@ -147,9 +170,39 @@ export default class Items {
     gameMode: GameMode = "regular",
     tarkovTrackerApiToken?: string
   ): Promise<void> {
-    const tarkovMarketApiKey = apiKey || "";
+    // The optional provider has no seasonal mode in its request.
+    const tarkovMarketApiKey = gameMode === "pvp-season" ? "" : apiKey || "";
     const generation = ++this.fetchGeneration;
-    this.lastGameMode = gameMode;
+    const russian = fetchTarkovDevJson<TarkovDevTranslationsResponse>(
+      `/${gameMode}/items_ru`, 6500
+    ).then((response) => response.data).catch((error) => {
+      log.warn("Russian names unavailable, using cached aliases if present", error);
+      return this.translations.get(gameMode);
+    });
+    const publish = async (catalog: Item[]) => {
+      const ru = await russian;
+      if (generation !== this.fetchGeneration) return;
+      if (!catalog.length) throw new Error("Empty item catalog");
+      if (ru) {
+        this.translations.set(gameMode, ru);
+        for (const item of catalog) {
+          const id = item.bsgId ?? item.id;
+          item.ruName = ru[`${id} Name`];
+          item.ruShortName = ru[`${id} ShortName`];
+        }
+      }
+      // A price-only refresh can reuse the search structures. They contain
+      // IDs, so replacing the ID lookup still serves the latest prices.
+      const sameNames = catalog.length === this.byId.size && catalog.every((item) => {
+        const old = this.byId.get(item.id);
+        return old && item.name === old.name && item.shortName === old.shortName &&
+          item.ruName === old.ruName && item.ruShortName === old.ruShortName;
+      });
+      this.lastGameMode = gameMode;
+      this.items = catalog;
+      if (sameNames) this.byId = new Map(catalog.map(item => [item.id, item]));
+      else this.initializeSearchIndex();
+    };
 
     // Quest/hideout requirements load in parallel with the items and are
     // attached afterwards; failures there never block price data
@@ -202,20 +255,19 @@ export default class Items {
         });
 
         if (generation !== this.fetchGeneration) return;
-        this.items = formattedData;
+        await publish(formattedData);
       } else {
         console.log("No API key provided, fetching items from tarkov.dev");
         const itemsFromApi = await this.getItemsPromise(gameMode);
         console.log(itemsFromApi.length + " items fetched from API");
         if (generation !== this.fetchGeneration) return;
-        this.items = itemsFromApi;
+        await publish(itemsFromApi);
       }
       // Not awaited: a slow TarkovTracker call must not delay price data
       void this.attachItemTasks(itemTasksPromise, generation);
     } catch (error) {
       console.error("Failed to fetch items:", error);
 
-      // If Tarkov Market API fails and we have an API key, don't fall back
       // If we don't have an API key, we already tried Tarkov.dev above
       if (tarkovMarketApiKey.trim() === "") {
         throw new Error("Failed to fetch items from API");
@@ -227,7 +279,7 @@ export default class Items {
         const itemsFromApi = await this.getItemsPromise(gameMode);
         console.log(itemsFromApi.length + " items fetched from API");
         if (generation !== this.fetchGeneration) return;
-        this.items = itemsFromApi;
+        await publish(itemsFromApi);
         void this.attachItemTasks(itemTasksPromise, generation);
       } catch (fallbackError) {
         console.error(
@@ -241,11 +293,17 @@ export default class Items {
 
   async getItemsPromise(gameMode: GameMode = "regular"): Promise<Item[]> {
 
-    const [itemsResponse, itemTranslations, traderNamesById] =
+    const [itemsResponse, itemTranslations, traderNamesById, prices] =
       await Promise.all([
         fetchTarkovDevJson<TarkovDevItemsResponse>(`/${gameMode}/items`),
         fetchTarkovDevJson<TarkovDevTranslationsResponse>(`/${gameMode}/items_en`),
         this.getTraderNames(gameMode),
+        gameMode === "pvp-season"
+          ? fetchTarkovDevJson<SeasonFeed>(`/${gameMode}/prices`, 6500).catch((error) => {
+              log.warn("Season quotes unavailable, checking item currency", error);
+              return undefined;
+            })
+          : undefined,
       ]);
 
     if (!itemsResponse?.data?.items) {
@@ -271,21 +329,18 @@ export default class Items {
           price: 0,
         };
 
+        const seasonal = gameMode === "pvp-season";
+        const quote = seasonal ? seasonPrice(item.id, itemsResponse.data, prices) : null;
         return {
           id: item.id,
           name: itemNames[`${item.id} Name`] ?? item.name,
           shortName: itemNames[`${item.id} ShortName`] ?? item.shortName,
-          // The old GraphQL API only listed a "Flea Market" vendor when the
-          // item was not flea-banned AND had a real price, so keep both
-          // conditions or items with no price data show a bogus 0 flea price
-          availableOnFleaMarket:
-            !(item.types ?? []).includes("noFlea") && item.lastLowPrice != null,
+          availableOnFleaMarket: !(item.types ?? []).includes("noFlea") &&
+            (seasonal ? !!quote : item.lastLowPrice != null),
           prices: {
-            // The cheapest offer tarkov.dev last saw, and the 24h average.
-            // Collapsing both onto avg24hPrice (as the API migration did)
-            // threw away the only "what it goes for right now" figure.
-            latest: item.lastLowPrice ?? item.avg24hPrice ?? 0,
-            avgDay: item.avg24hPrice ?? item.lastLowPrice ?? 0,
+            latest: seasonal ? 0 : item.lastLowPrice ?? item.avg24hPrice ?? 0,
+            avgDay: seasonal ? 0 : item.avg24hPrice ?? item.lastLowPrice ?? 0,
+            ...quote,
             trader: bestTraderOffer,
           },
           slots: item.width * item.height,
@@ -429,76 +484,70 @@ export default class Items {
 
     this.searchIndex.addAll(this.items);
 
-    // A name that two different items share cannot identify either of them
+    this.byId.clear();
+    this.fullNames.clear();
+    this.shortNames.clear();
     this.foldedNames.clear();
     this.foldedDigits.clear();
-    const ambiguous = new Set<string>();
-    const ambiguousDigits = new Set<string>();
+    this.byLength.clear();
     for (const item of this.items) {
-      const key = foldForOcr(item.name);
-      if (key === "") continue;
-      const seen = this.foldedNames.get(key);
-      if (seen === undefined) {
-        this.foldedNames.set(key, { id: item.id, name: item.name });
-      } else if (seen.name !== item.name) {
-        ambiguous.add(key);
+      this.byId.set(item.id, item);
+      for (const name of [item.name, item.ruName]) {
+        if (!name) continue;
+        addAlias(this.fullNames, normalize(name), item.id);
+        const key = foldForOcr(name);
+        if (!this.foldedNames.has(key) && key.length >= 7) {
+          if (!this.byLength.has(key.length)) this.byLength.set(key.length, []);
+          this.byLength.get(key.length).push(key);
+        }
+        addAlias(this.foldedNames, key, item.id);
+        addAlias(this.foldedDigits, foldDigits(name), item.id);
       }
-      const digitKey = foldDigits(item.name);
-      const seenDigits = this.foldedDigits.get(digitKey);
-      if (seenDigits === undefined) {
-        this.foldedDigits.set(digitKey, { id: item.id, name: item.name });
-      } else if (seenDigits.name !== item.name) {
-        ambiguousDigits.add(digitKey);
+      for (const alias of [item.shortName, item.ruShortName]) {
+        if (alias) addAlias(this.shortNames, normalize(alias), item.id);
       }
     }
-    for (const key of ambiguous) this.foldedNames.delete(key);
-    for (const key of ambiguousDigits) this.foldedDigits.delete(key);
   }
 
   search(searchQuery: string, lowestAcceptableScore = 0): Item {
-    // An exact match once both sides are folded says more than any fuzzy
-    // score can, so it is tried before the index and is not score-gated
-    const foldedMatch = (query: string) => {
-      const folded = foldForOcr(query);
-      return (
-        this.foldedNames.get(folded) ??
-        this.nearestName(folded) ??
-        this.foldedDigits.get(foldDigits(query))
-      );
-    };
-    let foldedRef = foldedMatch(searchQuery);
-    if (!foldedRef) {
-      // The trader screen's price line may be glued onto the name
-      const stripped = stripPriceTail(searchQuery);
-      if (stripped !== searchQuery) foldedRef = foldedMatch(stripped);
+    const raw = normalize(searchQuery);
+    if (!/[a-zа-яё]/.test(raw) || raw.length < 2) return null;
+    if (this.fullNames.has(raw)) return this.getItemById(this.fullNames.get(raw));
+    const stripped = normalize(stripPriceTail(searchQuery));
+    // These menu labels are also real short names for keys in the API.
+    if (/^(hideout|stash|убежище|схрон)$/.test(stripped)) return null;
+    const queries = raw === stripped ? [raw] : [raw, stripped];
+    if (stripped !== raw && this.fullNames.has(stripped)) {
+      return this.getItemById(this.fullNames.get(stripped));
     }
-    if (foldedRef) {
-      const folded = this.getItemById(foldedRef.id);
-      if (folded) {
-        this.logRepair(searchQuery, folded.name);
-        return folded;
+    for (const query of queries) {
+      if (this.shortNames.has(query)) {
+        return query.length >= 3 ? this.getItemById(this.shortNames.get(query)) : null;
+      }
+      const key = foldForOcr(query);
+      if (key.length < 4) continue;
+      let id = this.foldedNames.get(key);
+      if (id === undefined) id = this.nearestName(key);
+      if (id === undefined) id = this.foldedDigits.get(foldDigits(query));
+      if (id === null) return null;
+      if (id) {
+        const item = this.getItemById(id);
+        this.logRepair(searchQuery, item.name);
+        return item;
       }
     }
-
-    const searchResults = this.searchIndex.search(searchQuery);
-
-    if (!searchResults || searchResults.length === 0) {
-      return null;
-    }
-
-    const topResult: SearchResult = searchResults[0];
-    const item = this.getItemById(topResult.id);
-
-    console.log(
-      `Search for "${searchQuery}" returned top result: "${item.name}" with score ${topResult.score} with a max score of ${lowestAcceptableScore}`
-    );
-    if (
-      topResult.score <= lowestAcceptableScore &&
-      searchQuery.trim().toLowerCase() !== item.name.trim().toLowerCase()
-    ) {
-      return null;
-    }
-
+    // A Russian description reduced to its Latin model number can select
+    // the wrong colour, calibre or attachment. Keep MiniSearch English-only.
+    if (/[а-яё]/.test(stripped) || stripped.length < 4) return null;
+    const results = this.searchIndex.search(stripped);
+    const top = results[0];
+    if (!top || top.score <= lowestAcceptableScore ||
+        (results[1] && results[1].score >= top.score * 0.95)) return null;
+    // Avoid a fuzzy hit on just one word in a longer item description.
+    const item = this.getItemById(top.id);
+    if (!stripped.includes(" ") && normalize(item.name).includes(" ") &&
+        !withinOneEdit(foldForOcr(stripped), foldForOcr(item.shortName ?? ""))) return null;
+    if (this.fullNames.get(normalize(item.name)) === null) return null;
     return item;
   }
 
@@ -521,35 +570,22 @@ export default class Items {
   // character against a name this long is still identifying - but only when
   // exactly one item is that close. Two candidates means the read did not
   // say which, and no answer beats a guessed one.
-  private nearestName(
-    foldedQuery: string
-  ): { id: string; name: string } | null {
-    if (foldedQuery.length < 8) return null;
-
-    let winner: { id: string; name: string } | null = null;
-    for (const [candidate, ref] of this.foldedNames) {
-      if (Math.abs(candidate.length - foldedQuery.length) > 1) continue;
-      if (!withinOneEdit(candidate, foldedQuery)) continue;
-      if (winner !== null && winner.name !== ref.name) return null;
-      winner = ref;
+  private nearestName(query: string): string | null | undefined {
+    if (query.length < 8) return undefined;
+    let winner: string | undefined;
+    for (let n = query.length - 1; n <= query.length + 1; n++) {
+      for (const key of this.byLength.get(n) ?? []) {
+        if (!withinOneEdit(key, query)) continue;
+        const id = this.foldedNames.get(key);
+        if (!id || (winner && winner !== id)) return null;
+        winner = id;
+      }
     }
     return winner;
   }
 
   getItemById(id: string): Item {
-    if (!this.itemsAreLoaded()) {
-      throw new Error("Can't get items, no items have been loaded");
-    }
-
-    const itemsMatchedByFilter: Item[] = this.items.filter(
-      (item) => item.id === id
-    );
-
-    if (itemsMatchedByFilter.length === 0) {
-      return null;
-    }
-
-    return itemsMatchedByFilter[0];
+    return this.byId.get(id) ?? null;
   }
 
   itemsAreLoaded(): boolean {

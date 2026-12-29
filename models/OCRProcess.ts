@@ -14,15 +14,12 @@ export default class OCRProcess {
   constructor(items: Items, priceListWindow: BrowserWindow) {
     this.priceListWindow = priceListWindow;
     this.items = items;
-    this.itemNamesLowerCaseList = this.items.items.map((item) =>
-      item.name.toLowerCase()
-    );
   }
 
   public tooltipWindow: TooltipWindow | null;
   protected priceListWindow: BrowserWindow;
   protected items: Items;
-  protected itemNamesLowerCaseList: string[] = [];
+  public lowestAcceptableScore = 50;
   // Miss-log throttle: remember recently logged OCR strings so a name the
   // scanner keeps re-reading is written to the log once, not every frame
   protected recentMissLog = new Map<string, number>();
@@ -172,6 +169,7 @@ export default class OCRProcess {
 
     // Get RGB border color values from config
     const userConfig = getUserConfigData();
+    this.lowestAcceptableScore = userConfig.lowestAcceptableScore ?? 50;
     const redValue = userConfig.borderColorRed ?? 82;
     const greenValue = userConfig.borderColorGreen ?? 89;
     const blueValue = userConfig.borderColorBlue ?? 90;
@@ -199,17 +197,11 @@ export default class OCRProcess {
   private spawnHelper(redValue: number, greenValue: number, blueValue: number): void {
     this.lineBuffer = "";
     this.scanCollecting = false;
-    const ocrProcess = isDev()
-      ? spawn(path.join(app.getAppPath(), "/lib/ocr/ocr_cpp.exe"), [
-          redValue.toString(),
-          greenValue.toString(),
-          blueValue.toString(),
-        ])
-      : spawn(path.join(process.resourcesPath, "/ocr/ocr_cpp.exe"), [
-          redValue.toString(),
-          greenValue.toString(),
-          blueValue.toString(),
-        ]);
+    const directory = isDev()
+      ? path.join(app.getAppPath(), "lib", "ocr")
+      : path.join(process.resourcesPath, "ocr");
+    const ocrProcess = spawn(path.join(directory, "ocr_cpp.exe"),
+      [redValue, greenValue, blueValue].map(String), { cwd: directory });
 
     this.ocrProcess = ocrProcess;
     ocrProcess.stdout.setEncoding("utf-8");
@@ -425,75 +417,37 @@ export default class OCRProcess {
             null
           );
           setTimeout(() => {
+            if (this.hovered || !this.tooltipWindow || this.tooltipWindow.isDestroyed()) return;
             this.tooltipWindow.setBounds({ width: 0, height: 0, x: 0, y: 0 });
           }, 30);
         }
       } else if (incomingData.includes("||")) {
-        // eslint-disable-next-line no-control-regex
-        const incomingDataCleanedUp = incomingData.replace(/[^\x00-\x7F]/g, "");
-        let itemName = incomingDataCleanedUp.split("||")[0];
-
-        // ocr_cpp emits "IGNORE||<reason>" control lines for non-item
-        // reads - never treat those as an item name to search for
-        if (itemName.trim().toUpperCase() === "IGNORE") {
-          return;
-        }
-        const coords = incomingDataCleanedUp.split("||")[1];
-        const x = parseInt(coords.split(",")[0]);
-        const y = parseInt(coords.split(",")[1]);
+        const [name, coordinates] = incomingData.split("||");
+        // Stdout is already decoded as UTF-8. Keep the item text intact.
+        const itemName = name.trim();
+        if (!itemName || itemName.toUpperCase() === "IGNORE" ||
+            !/^-?\d+,-?\d+$/.test(coordinates)) return;
+        const [x, y] = coordinates.split(",").map(Number);
         let item: Item | null = null;
 
-        if (
-          !itemName.toLowerCase().includes("thicc") &&
-          !itemName.toLowerCase().includes("junk") &&
-          !itemName.toLowerCase().includes("items case")
-        ) {
-          if (this.itemNamesLowerCaseList.includes(itemName.toLowerCase())) {
-            item = this.items.items.find(
-              (x) => x.name.toLowerCase() === itemName.toLowerCase()
-            );
-          } else {
-            if (itemName.includes("WD-40 (1")) {
-              itemName = "WD-40 (100ml)";
-            } else if (itemName.includes("WD-40 (4")) {
-              itemName = "WD-40 (400ml)";
-            }
-
-            if (itemName.toLowerCase().includes("kektape")) {
-              itemName = "kektape";
-            }
-
-            if (itemName.toLowerCase().includes("pc cpi")) {
-              itemName = "pc cpu";
-            }
-
-            if (itemName.toLowerCase().includes("mule")) {
-              itemName = "M.U.L.E stimulant injector";
-            }
-
-            const allowedLowerScoreItems = [
-              "magnet",
-              "arena",
-              "cult",
-              "poste",
-              "kektape",
-              "military",
-              "matche",
-              "sewing",
-              "key tool",
-            ];
-
-            if (this.items && this.items.search) {
-              const userConfig = getUserConfigData();
-              item = this.items.search(
-                itemName,
-                allowedLowerScoreItems.filter((i) =>
-                  itemName.toLowerCase().includes(i)
-                ).length > 0
-                  ? 12
-                  : userConfig.lowestAcceptableScore ?? 50
-              );
-            }
+        if (!/thicc|junk|items case/i.test(itemName)) {
+          const russian = /[а-яё]/i.test(itemName);
+          const lowerThreshold = !russian &&
+            /magnet|arena|cult|poste|kektape|military|matche|sewing|key tool/i.test(itemName);
+          const score = lowerThreshold ? 12 : this.lowestAcceptableScore;
+          item = this.items.search(itemName, score);
+          if (!item && !russian) {
+            // Legacy corrections for specific English OCR errors.
+            let repaired = itemName;
+            if (itemName.includes("WD-40 (1")) repaired = "WD-40 (100ml)";
+            else if (itemName.includes("WD-40 (4")) repaired = "WD-40 (400ml)";
+            else if (/kektape/i.test(itemName)) repaired = "kektape";
+            else if (/pc cpi/i.test(itemName)) repaired = "pc cpu";
+            else if (/mule/i.test(itemName)) repaired = "M.U.L.E stimulant injector";
+            if (repaired !== itemName) item = this.items.search(repaired, score);
+          }
+          if (item && russian && item.ruShortName) {
+            item = { ...item, shortName: item.ruShortName };
           }
 
           // Log misses so "hovered but nothing happened" is diagnosable
@@ -539,6 +493,7 @@ export default class OCRProcess {
                 item
               );
               setTimeout(() => {
+                if (this.hovered !== item || !this.tooltipWindow || this.tooltipWindow.isDestroyed()) return;
                 // Convert physical pixel coordinates to logical coordinates for proper 4K/high-DPI support
                 const logicalPos = this.getLogicalPosition(
                   mousePos.x,
@@ -551,6 +506,7 @@ export default class OCRProcess {
                 );
                 this.tooltipWindow.setPosition(tooltipPos.x, tooltipPos.y);
                 setTimeout(() => {
+                  if (this.hovered !== item || !this.tooltipWindow || this.tooltipWindow.isDestroyed()) return;
                   // The canvas the tooltip draws on. Wide enough for the price
                   // box and the armour box beside it; anything past it is clipped
                   this.tooltipWindow.setBounds({ width: 600, height: 500 });

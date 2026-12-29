@@ -7,9 +7,9 @@ export type TarkovDevTranslationsResponse = {
   data: Record<string, string>;
 };
 
-export async function fetchTarkovDevJson<T>(path: string): Promise<T> {
+export async function fetchTarkovDevJson<T>(path: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`${TARKOV_DEV_JSON_API}${path}`, {

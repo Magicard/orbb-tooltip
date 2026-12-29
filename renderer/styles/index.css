@@ -60,6 +60,10 @@
   -webkit-app-region: drag;
 }
 
+.draggable button {
+  -webkit-app-region: no-drag;
+}
+
 /* Slim opacity slider in the quest panel */
 .orbb-slider {
   -webkit-appearance: none;

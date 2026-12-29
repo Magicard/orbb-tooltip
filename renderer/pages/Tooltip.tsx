@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { TOOLTIP_ITEM } from "../state/tooltipItem";
 import { useHookstate } from "@hookstate/core";
-import { fleaPrice, numberWithCommas } from "../../utils";
+import { fleaQuote, numberWithCommas } from "../../utils";
 import { ItemTask } from "../../models/Item";
 import IpcConstants from "../../models/IpcConstants";
 import {
@@ -81,7 +81,8 @@ export function Tooltip() {
   const ammo = item ? ammoStatsFor(item) : null;
 
   if (item) {
-    const fleaPriceToUse = fleaPrice(item);
+    const fleaPriceToUse = fleaQuote(item);
+    const symbol = item.prices.symbol ?? "₽";
     const traderPrice = item?.prices?.trader?.price > 0 ? item.prices.trader.price : 0;
     // Per-slot value only matters for items bigger than one cell
     const perSlot = showPerSlotPrice && item.slots > 1;
@@ -108,10 +109,11 @@ export function Tooltip() {
 
           {/* FLEA MARKET: what the whole item is worth, then per slot */}
           <div className="whitespace-nowrap">
+            {item.availableOnFleaMarket && item.prices.stale && <span className="text-stone-400">Old quote · </span>}
             {item.availableOnFleaMarket ? (
               fleaLocked ? (
                 <span className="text-stone-500 tracking-wider">
-                  <span className="font-['Nunito']">₽</span>
+                  <span className="font-['Nunito']">{symbol}</span>
                   {numberWithCommas(fleaPriceToUse)}
                   <span className="ml-1 text-[12px]">
                     (lvl {item.fleaUnlockLevel})
@@ -120,12 +122,12 @@ export function Tooltip() {
               ) : (
                 <>
                   <span className="tracking-wider">
-                    <span className="font-['Nunito']">₽</span>
+                    <span className="font-['Nunito']">{symbol}</span>
                     {numberWithCommas(fleaPriceToUse)}
                   </span>
                   {perSlot && (
                     <span className="ml-1.5 text-[12px] text-stone-500 tracking-wider">
-                      <span className="font-['Nunito']">₽</span>
+                      <span className="font-['Nunito']">{symbol}</span>
                       {numberWithCommas(fleaPricePerSlot)}/slot
                     </span>
                   )}

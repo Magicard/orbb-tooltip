@@ -14,6 +14,7 @@ import { ImmutableObject, useHookstate } from "@hookstate/core";
 import {
   classNames,
   fleaPrice,
+  fleaQuote,
   getItemsPricePerSlot,
   numberWithCommas,
 } from "../../utils";
@@ -514,7 +515,7 @@ function SearchLogRow({
   lowest: boolean;
   showPerSlot: boolean;
 }) {
-  const flea = fleaPrice(item as ClientItem);
+  const flea = fleaQuote(item as ClientItem);
   const trader = item.prices?.trader?.price ?? 0;
   const traderName = item.prices?.trader?.name ?? "";
   const count = item.count > 1 ? item.count : 1;
@@ -553,7 +554,8 @@ function SearchLogRow({
           <span className="text-stone-500 mr-1">Market</span>
           {item.availableOnFleaMarket ? (
             <>
-              <span className="font-['Nunito']">₽</span>
+              {item.prices.stale && "Old quote · "}
+              <span className="font-['Nunito']">{item.prices.symbol ?? "₽"}</span>
               {numberWithCommas(flea * count)}
             </>
           ) : (

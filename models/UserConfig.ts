@@ -1,3 +1,7 @@
+// Keep the upstream progress integrations dormant in this screen-only fork.
+// Existing user preferences are left intact.
+export const ENABLE_PROGRESS = false;
+
 // json.tarkov.dev game modes: regular PvP, the seasonal PvP wipe, and PvE
 export type GameMode = "regular" | "pvp-season" | "pve";
 

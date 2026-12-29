@@ -175,8 +175,22 @@ window.electron.receive(IpcConstants.TooltipsReady, () => {
   TOOLTIPS_READY.set(true);
 });
 
-window.electron.receive(IpcConstants.ItemsDatabaseReady, () => {
+let refreshGeneration = 0;
+window.electron.receive(IpcConstants.ItemsDatabaseReady, async () => {
   ITEM_DATABASE_STATUS.set(1);
+  const generation = ++refreshGeneration;
+  if (!PRICE_LIST.get().length) return;
+  // Reprice retained rows after a mode change or periodic refresh.
+  const catalog: Item[] = await window.electron.getAllItems();
+  if (generation !== refreshGeneration) return;
+  const byId = new Map(catalog.map(item => [item.bsgId ?? item.id, item]));
+  PRICE_LIST.set(rows => rows.map(row => {
+    const item = byId.get(row.bsgId ?? row.id);
+    if (!item) return { ...row, availableOnFleaMarket: false,
+      prices: { latest: 0, avgDay: 0, trader: { name: "N/A", price: 0 } } };
+    return { ...row, id: item.id, bsgId: item.bsgId,
+      prices: item.prices, availableOnFleaMarket: item.availableOnFleaMarket };
+  }));
 });
 
 window.electron.receive(IpcConstants.ItemsDatabaseFailed, () => {

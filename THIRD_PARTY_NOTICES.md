@@ -8,7 +8,7 @@ license; full texts are available at the linked upstream projects.
 | Binary | Project | License |
 | --- | --- | --- |
 | `tesseract55.dll` | [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) | Apache-2.0 |
-| `eng.traineddata` | [tessdata](https://github.com/tesseract-ocr/tessdata) | Apache-2.0 |
+| `eng.traineddata`, `rus.traineddata` | [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) | Apache-2.0 |
 | `leptonica-1.87.0.dll` | [Leptonica](http://www.leptonica.org/) | BSD 2-Clause (Leptonica License) |
 | `libpng16.dll` | [libpng](http://www.libpng.org/pub/png/libpng.html) | PNG Reference Library License |
 | `jpeg62.dll` | [libjpeg-turbo](https://libjpeg-turbo.org/) | IJG, BSD 3-Clause, zlib |

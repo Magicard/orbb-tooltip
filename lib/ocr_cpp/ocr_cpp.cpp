@@ -4,12 +4,13 @@
 #include <fstream>
 #include <memory>
 #include <cstring>
-#include <tesseract/baseapi.h>
-#include <tesseract/ocrclass.h>
+#include <sstream>
+#include <iterator>
 #include <leptonica/allheaders.h>
 #include <chrono>
 #include <windows.h>
 #include <shellscalingapi.h>
+#include <tesseract/capi.h>
 #pragma comment(lib, "Shcore.lib")
 #include <thread>
 #include <stdio.h>
@@ -277,7 +278,25 @@ static void getTopLeftBorderPoint(short startingX, short startingY, short& red, 
 
 static PIX* pixFromImage(Image& img);
 
-static std::string scanForText(tesseract::TessBaseAPI& tess, int x1, int y1, int width, int height) {
+// Use Tesseract's C interface so the DLL owns its objects and text buffers
+// even when the helper and the DLL were built with different C++ runtimes.
+static void configureTooltip(TessBaseAPI* tess) {
+	TessBaseAPISetPageSegMode(tess, tesseract::PSM_SINGLE_BLOCK);
+	// Both trained alphabets are needed within a single item name.
+	TessBaseAPISetVariable(tess, "tessedit_char_whitelist", "");
+	TessBaseAPISetVariable(tess, "classify_bln_numeric_mode", "0");
+	TessBaseAPISetVariable(tess, "preserve_interword_spaces", "0");
+}
+
+static int recognizeWithDeadline(TessBaseAPI* tess, int ms) {
+	auto monitor = TessMonitorCreate();
+	TessMonitorSetDeadlineMSecs(monitor, ms);
+	int status = TessBaseAPIRecognize(tess, monitor);
+	TessMonitorDelete(monitor);
+	return status;
+}
+
+static std::string scanForText(TessBaseAPI* tess, int x1, int y1, int width, int height) {
 	std::string result;
 
 	if (!cachedDesktopDC) {
@@ -295,17 +314,17 @@ static std::string scanForText(tesseract::TessBaseAPI& tess, int x1, int y1, int
 	PIX* gray = pix ? pixConvertRGBToGray(pix, 0.3f, 0.59f, 0.11f) : nullptr;
 	PIX* big = gray ? pixScale(gray, 2.0f, 2.0f) : nullptr;
 	if (big) {
-		tess.SetImage(big);
+		TessBaseAPISetImage2(tess, big);
 	}
 	else {
-		tess.SetImage(img.GetPixels(), img.GetWidth(), img.GetHeight(),
+		TessBaseAPISetImage(tess, img.GetPixels(), img.GetWidth(), img.GetHeight(),
 			img.GetBytesPerPixel(), img.GetBytesPerScanLine());
 	}
 
-	char* utf8 = tess.GetUTF8Text();
+	char* utf8 = TessBaseAPIGetUTF8Text(tess);
 	if (utf8) {
 		result.assign(utf8);
-		delete[] utf8;
+		TessDeleteText(utf8);
 	}
 	if (big) pixDestroy(&big);
 	if (gray) pixDestroy(&gray);
@@ -414,7 +433,7 @@ static bool readStdinLine(std::string& line) {
 // deadlineMs > 0 bounds the recognition time (the page is a best effort of
 // whatever was read before the deadline) so a busy scene can never stall the
 // helper and the tooltip scans queued behind it
-static std::string ocrPage(tesseract::TessBaseAPI& tess, PIX* source, float scale, int deadlineMs = 0) {
+static std::string ocrPage(TessBaseAPI* tess, PIX* source, float scale, int deadlineMs = 0) {
 	std::string result;
 	if (!source) return result;
 
@@ -424,39 +443,34 @@ static std::string ocrPage(tesseract::TessBaseAPI& tess, PIX* source, float scal
 		if (!work) work = source;
 	}
 
-	tess.SetPageSegMode(tesseract::PSM_SPARSE_TEXT);
-	tess.SetVariable("tessedit_char_whitelist", "");
-	tess.SetVariable("classify_bln_numeric_mode", "0");
-	tess.SetVariable("preserve_interword_spaces", "1");
-	tess.SetImage(work);
+	TessBaseAPISetPageSegMode(tess, tesseract::PSM_SPARSE_TEXT);
+	TessBaseAPISetVariable(tess, "tessedit_char_whitelist", "");
+	TessBaseAPISetVariable(tess, "classify_bln_numeric_mode", "0");
+	TessBaseAPISetVariable(tess, "preserve_interword_spaces", "1");
+	TessBaseAPISetImage2(tess, work);
 	if (scale > 1.01f) {
 		// Report the scaled resolution so word boxes stay in screen pixels
-		tess.SetSourceResolution((int)(70 * scale));
+		TessBaseAPISetSourceResolution(tess, (int)(70 * scale));
 	}
 
 	if (deadlineMs > 0) {
-		tesseract::ETEXT_DESC monitor;
-		monitor.set_deadline_msecs(deadlineMs);
-		if (tess.Recognize(&monitor) != 0) {
+		if (recognizeWithDeadline(tess, deadlineMs) != 0) {
 			std::cerr << "OCR deadline of " << deadlineMs << "ms hit on a " << pixGetWidth(work) << "x" << pixGetHeight(work) << " page" << std::endl;
 		}
 	}
 
 	// TSV (one word per line with its bounding box) so the caller can rebuild
 	// table rows from word positions regardless of how the page segmented
-	char* tsv = tess.GetTSVText(0);
+	char* tsv = TessBaseAPIGetTsvText(tess, 0);
 	if (tsv) {
 		result.assign(tsv);
-		delete[] tsv;
+		TessDeleteText(tsv);
 	}
 
 	if (work != source) pixDestroy(&work);
 
 	// Back to the fast tooltip configuration
-	tess.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK);
-	tess.SetVariable("tessedit_char_whitelist", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,$€₽@- ");
-	tess.SetVariable("classify_bln_numeric_mode", "1");
-	tess.SetVariable("preserve_interword_spaces", "0");
+	configureTooltip(tess);
 	return result;
 }
 
@@ -610,7 +624,7 @@ static bool cleanCounter(const std::string& t) {
 	return total > 0 && count <= total;
 }
 
-static std::string constrainCounters(tesseract::TessBaseAPI& tess, const std::string& tsv, PIX* pix) {
+static std::string constrainCounters(TessBaseAPI* tess, const std::string& tsv, PIX* pix) {
 	if (!pix || pixGetDepth(pix) != 32) return tsv;
 
 	struct Row { std::string raw; bool word = false; int x = 0, y = 0, w = 0, h = 0; std::string text; };
@@ -720,10 +734,10 @@ static std::string constrainCounters(tesseract::TessBaseAPI& tess, const std::st
 				if (x1 - x0 < 6 || y1 - y0 < 6) break;
 
 				if (!configured) {
-					tess.SetPageSegMode(tesseract::PSM_SINGLE_LINE);
-					tess.SetVariable("tessedit_char_whitelist", "0123456789/");
-					tess.SetVariable("classify_bln_numeric_mode", "1");
-					tess.SetVariable("preserve_interword_spaces", "0");
+					TessBaseAPISetPageSegMode(tess, tesseract::PSM_SINGLE_LINE);
+					TessBaseAPISetVariable(tess, "tessedit_char_whitelist", "0123456789/");
+					TessBaseAPISetVariable(tess, "classify_bln_numeric_mode", "1");
+					TessBaseAPISetVariable(tess, "preserve_interword_spaces", "0");
 					configured = true;
 				}
 
@@ -740,16 +754,14 @@ static std::string constrainCounters(tesseract::TessBaseAPI& tess, const std::st
 				if (gray) {
 					PIX* big = pixScale(gray, COUNTER_RESCAN_SCALE, COUNTER_RESCAN_SCALE);
 					if (big) {
-						tess.SetImage(big);
-						tesseract::ETEXT_DESC monitor;
-						monitor.set_deadline_msecs(400);
-						tess.Recognize(&monitor);
-						char* out = tess.GetUTF8Text();
+						TessBaseAPISetImage2(tess, big);
+						recognizeWithDeadline(tess, 400);
+						char* out = TessBaseAPIGetUTF8Text(tess);
 						if (out) {
 							for (const char* c = out; *c; c++) {
 								if (!isspace((unsigned char)*c)) reading += *c;
 							}
-							delete[] out;
+							TessDeleteText(out);
 						}
 						pixDestroy(&big);
 					}
@@ -768,10 +780,7 @@ static std::string constrainCounters(tesseract::TessBaseAPI& tess, const std::st
 
 	if (configured) {
 		// Back to the fast tooltip configuration
-		tess.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK);
-		tess.SetVariable("tessedit_char_whitelist", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,$€₽@- ");
-		tess.SetVariable("classify_bln_numeric_mode", "1");
-		tess.SetVariable("preserve_interword_spaces", "0");
+		configureTooltip(tess);
 	}
 
 	std::string out;
@@ -782,7 +791,7 @@ static std::string constrainCounters(tesseract::TessBaseAPI& tess, const std::st
 
 // OCR of the notification strip: bright pixels only, as black text on a white
 // page, and no OCR at all when there is nothing bright
-static std::string ocrToast(tesseract::TessBaseAPI& tess, PIX* pix, const std::string& dumpPath) {
+static std::string ocrToast(TessBaseAPI* tess, PIX* pix, const std::string& dumpPath) {
 	std::string result;
 	PIX* rgb = pixGetDepth(pix) == 32 ? pix : pixConvertTo32(pix);
 	PIX* gray = rgb ? pixConvertRGBToGray(rgb, 0.3f, 0.59f, 0.11f) : nullptr;
@@ -859,7 +868,7 @@ static const char* UNCHANGED_PAGE = "UNCHANGED";
 // skipped entirely when there is nothing bright, so the 2s polling costs next
 // to nothing while nothing is on screen. Excluded rectangles (our own overlay
 // windows) are blacked out so their text is never read as a notification.
-static std::string scanScreenRegion(tesseract::TessBaseAPI& tess, int x, int y, int w, int h, const std::string& dumpPath = std::string(), const std::vector<ScreenRect>& exclude = std::vector<ScreenRect>(), bool onlyIfChanged = false) {
+static std::string scanScreenRegion(TessBaseAPI* tess, int x, int y, int w, int h, const std::string& dumpPath = std::string(), const std::vector<ScreenRect>& exclude = std::vector<ScreenRect>(), bool onlyIfChanged = false) {
 	std::string result;
 	if (!cachedDesktopDC) return result;
 
@@ -911,7 +920,7 @@ static std::string scanScreenRegion(tesseract::TessBaseAPI& tess, int x, int y, 
 
 // OCR an image file (offline testing of the toast / Tasks screen parsers).
 // asToast runs the notification pipeline instead of the plain page OCR.
-static std::string scanImageFile(tesseract::TessBaseAPI& tess, const std::string& path, float scale, bool asToast = false) {
+static std::string scanImageFile(TessBaseAPI* tess, const std::string& path, float scale, bool asToast = false) {
 	PIX* pix = pixRead(path.c_str());
 	if (!pix) return std::string();
 	std::string result = asToast
@@ -967,7 +976,7 @@ int main(int argc, char* argv[])
 	std::wstring ws_exe_path(exe_path);
 	std::wstring exe_dir = ws_exe_path.substr(0, ws_exe_path.find_last_of(L"\\/"));
 
-	std::ifstream file(exe_dir + L"\\scanningConfig.json");
+	std::ifstream file((exe_dir + L"\\scanningConfig.json").c_str());
 
 	// Check if the file opened successfully
 	if (!file.is_open()) {
@@ -997,18 +1006,17 @@ int main(int argc, char* argv[])
 		exit(1);
 	}
 
-	tesseract::TessBaseAPI tess;
-	if (tess.Init(NULL, "eng") != 0) {
-		// Init failed
-		tess.End();
+	// Electron starts the helper in its own directory. A relative model path
+	// also works when the Windows installation path contains Cyrillic.
+	auto tess = TessBaseAPICreate();
+	if (TessBaseAPIInit3(tess, ".", "eng+rus") != 0 &&
+		TessBaseAPIInit3(tess, ".", "eng") != 0) {
+		TessBaseAPIDelete(tess);
 		ReleaseDC(cachedDesktopWindow, cachedDesktopDC);
-		exit(1);
+		return 1;
 	}
+	configureTooltip(tess);
 
-	// Optimize Tesseract settings for speed (optimization #3)
-	tess.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK); // Faster than default
-	tess.SetVariable("tessedit_char_whitelist", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,$€₽@- "); // Common characters
-	tess.SetVariable("classify_bln_numeric_mode", "1"); // Enable numeric mode for faster processing
 	// Track last scanned cursor position - only scan once per position
 	static POINT lastScannedCursor = {0, 0};
 
@@ -1037,9 +1045,8 @@ int main(int argc, char* argv[])
 	// Negative steps: walk left along the bottom border to the true corner
 	short leftwardCheckpoints[4] = { -50, -15, -5, -1 };
 	
-	// Ctrl+wheel hook lives on its own thread (see WheelHookThread)
-	std::thread wheelHookThread(WheelHookThread);
-	wheelHookThread.detach();
+	// Item-only use needs no global mouse hook.
+	std::once_flag wheelStarted;
 
 	// Optimized polling loop (optimization #7)
 	int sleepInterval = 25; // Default sleep interval
@@ -1061,6 +1068,7 @@ int main(int argc, char* argv[])
 		std::string command;
 		if (readStdinLine(command)) {
 			if (command == "WHEELHOOK ON") {
+				std::call_once(wheelStarted, [] { std::thread(WheelHookThread).detach(); });
 				g_wheelHookEnabled.store(true);
 			}
 			else if (command == "WHEELHOOK OFF") {
@@ -1229,9 +1237,12 @@ int main(int argc, char* argv[])
 						scanText = regex_replace(scanText, regexAtSymbol, "0");
 						
 						// Mark this cursor position as scanned
-						if (scanText.length() > 3) {
+						rtrim(scanText);
+						// Count UTF-8 characters, ignoring continuation bytes and spaces.
+						auto letters = std::count_if(scanText.begin(), scanText.end(),
+							[](unsigned char c) { return c > 32 && (c & 0xc0) != 0x80; });
+						if (letters >= 2) {
 							lastScannedCursor = mousePos;
-							rtrim(scanText);
 							std::lock_guard<std::mutex> lock(g_stdoutMutex);
 							cout << scanText << "||" << mousePos.x << "," << mousePos.y << endl;
 							fflush(stdout);
@@ -1247,7 +1258,7 @@ int main(int argc, char* argv[])
 		std::this_thread::sleep_for(std::chrono::milliseconds(sleepInterval));
 	}
 
-	tess.End();
+	TessBaseAPIDelete(tess);
 	ReleaseDC(cachedDesktopWindow, cachedDesktopDC);
 	return 0;
 }

@@ -5,7 +5,6 @@ import {
 } from "electron";
 import { getUserConfigData, setUserConfigData } from "../services/config";
 import { UserConfig } from "../../models/UserConfig";
-import log from "electron-log";
 import path from "path";
 import { app } from "electron";
 import { isDev } from "../../utils";
@@ -14,19 +13,6 @@ export async function openMainWindow(
   webpackEntry: string,
   preloadEntry: string
 ): Promise<BrowserWindow> {
-  let windows = BrowserWindow.getAllWindows();
-  if (windows.length === 0) {
-    await createMainWindow(webpackEntry, preloadEntry);
-    windows = BrowserWindow.getAllWindows();
-  } else {
-    windows[0].show();
-    windows[0].focus();
-  }
-
-  return windows[0];
-}
-
-async function createMainWindow(webpackEntry: string, preloadEntry: string) {
   const userConfig: UserConfig = getUserConfigData();
 
   const config: BrowserWindowConstructorOptions = {
@@ -94,5 +80,11 @@ async function createMainWindow(webpackEntry: string, preloadEntry: string) {
   });
 
   win.loadURL(webpackEntry);
-  await loadedPromise;
+  try {
+    await loadedPromise;
+    return win;
+  } catch (error) {
+    win.destroy();
+    throw error;
+  }
 }

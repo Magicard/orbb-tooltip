@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   UserConfig,
+  ENABLE_PROGRESS,
   GameMode,
   GAME_MODE_LABELS,
   DEFAULT_QUEST_PANEL_HOTKEY,
@@ -932,6 +933,7 @@ export default function Settings({
               )}
             </div>
 
+            {ENABLE_PROGRESS && <>
             {/* TarkovTracker Sync */}
             <div className="space-y-2">
               <div>
@@ -1032,6 +1034,8 @@ export default function Settings({
               </button>
             </div>
 
+            </>}
+
             {/* Game Mode */}
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -1063,6 +1067,7 @@ export default function Settings({
               </div>
             </div>
 
+            {ENABLE_PROGRESS && <>
             {/* Quest Panel */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -1157,6 +1162,8 @@ export default function Settings({
                 />
               </div>
             </div>
+
+            </>}
 
             {/* Show Total Price Toggle */}
             <div className="flex items-center justify-between">
