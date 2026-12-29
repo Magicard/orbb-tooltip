@@ -1,0 +1,87 @@
+name: Windows preview
+on:
+  push:
+    branches: [feature/russian-tooltip-source]
+    paths:
+      - .github/workflows/windows-preview.yml
+      - scripts/build-windows-ci.sh
+      - scripts/windows-setup.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Test and package the Windows application
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine64
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --no-save --no-audit --no-fund
+          node -r ts-node/register/transpile-only --test tests/tooltip.cjs
+          npx --no-install tsc --noEmit
+          bash scripts/build-windows-ci.sh
+      - name: Scan the installer and unpacked application
+        run: |
+          docker run --rm --network none --entrypoint clamscan -v "$PWD/out:/scan:ro" \
+            clamav/clamav:stable -ri --max-filesize=500M --max-scansize=1500M \
+            /scan/ORBBToolTip-win32-x64 /scan/setup/ORBBToolTip-RU-Setup-x64.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+          path: out/setup/ORBBToolTip-RU-Setup-x64.exe*
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+      - name: Install and load English and Russian OCR on Windows
+        shell: pwsh
+        run: |
+          $exe = 'ORBBToolTip-RU-Setup-x64.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          if ((Get-Content "$exe.sha256") -ne "$hash  $exe") { throw 'Checksum mismatch' }
+          $setup = Start-Process ".\$exe" -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Setup failed' }
+          $app = "$env:LOCALAPPDATA\Programs\ORBBToolTip-RU\app"
+          if (!(Test-Path "$app\ORBBToolTip.exe")) { throw 'Missing application' }
+          Set-Location "$app\resources\ocr"
+          .\ocr_cpp.exe --check-languages
+          if ($LASTEXITCODE -ne 0) { throw 'OCR model check failed' }
+
+  attach:
+    if: github.repository == 'Lobseer/orb-tooltip-ru' && github.ref == 'refs/heads/feature/russian-tooltip-source'
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+      - name: Attach verified files only to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          exe=ORBBToolTip-RU-Setup-x64.exe
+          sha256sum -c "$exe.sha256"
+          draft=$(gh release view v1.5.2-ru.1 --json isDraft --jq .isDraft)
+          test "$draft" = true
+          gh release upload v1.5.2-ru.1 "$exe" "$exe.sha256"
