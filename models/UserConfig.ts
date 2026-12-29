@@ -5,7 +5,7 @@ export const ENABLE_PROGRESS = false;
 // json.tarkov.dev game modes: regular PvP, the seasonal PvP wipe, and PvE
 export type GameMode = "regular" | "pvp-season" | "pve";
 
-export const GAME_MODE_LABELS: Record<GameMode, string> = {
+export const GAME_MODE_LABELS: Record<GameMode, "PvP" | "Season PvP" | "PvE"> = {
   regular: "PvP",
   "pvp-season": "Season PvP",
   pve: "PvE",
@@ -17,7 +17,15 @@ export function getGameMode(config: UserConfig | null | undefined): GameMode {
   return config?.usePveMode ? "pve" : "regular";
 }
 
+// Interface and overlay language. Unset means Russian, which this fork is for
+export type Language = "ru" | "en";
+
+export function getLanguage(config: UserConfig | null | undefined): Language {
+  return config?.language === "en" ? "en" : "ru";
+}
+
 export type UserConfig = {
+  language?: Language;
   mainWindow: {
     width: number;
     height: number;

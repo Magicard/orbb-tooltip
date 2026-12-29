@@ -1,9 +1,12 @@
 import React, { useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { TOOLTIP_ITEM } from "../state/tooltipItem";
 import { useHookstate } from "@hookstate/core";
-import { fleaQuote, numberWithCommas } from "../../utils";
+import { fleaQuote } from "../../utils";
 import { ItemTask } from "../../models/Item";
 import IpcConstants from "../../models/IpcConstants";
+import { formatNumber, itemShortName, taskName, traderName } from "../../models/i18n";
+import { getLanguage, UserConfig } from "../../models/UserConfig";
+import { setLanguage, useLanguage } from "../state/language";
 import {
   ARMOR_CLASSES,
   ammoStatsFor,
@@ -20,6 +23,7 @@ const MAX_TASK_ROWS = 9;
 export function Tooltip() {
   const tooltipItem = useHookstate(TOOLTIP_ITEM);
   const item = tooltipItem.get().item;
+  const { lang, t } = useLanguage();
   const [showPerSlotPrice, setShowPerSlotPrice] = useState(true);
   // From TarkovTracker, when linked; null means "unknown", which never greys
   const [playerLevel, setPlayerLevel] = useState<number | null>(null);
@@ -50,6 +54,7 @@ export function Tooltip() {
     const loadConfig = async () => {
       try {
         const config = await window.electron.getUserConfig();
+        setLanguage(getLanguage(config));
         setShowPerSlotPrice(config.showPerSlotPrice ?? true);
       } catch (error) {
         console.error("Failed to load tooltip config:", error);
@@ -58,7 +63,8 @@ export function Tooltip() {
     loadConfig();
 
     // Listen for config changes
-    const handleConfigChange = (config: any) => {
+    const handleConfigChange = (config: UserConfig) => {
+      setLanguage(getLanguage(config));
       setShowPerSlotPrice(config.showPerSlotPrice ?? true);
     };
 
@@ -104,37 +110,37 @@ export function Tooltip() {
         <div className="block items-center p-1.5 bg-stone-900/95 border border-stone-700 rounded h-fit w-fit text-sm text-stone-300 font-['Bender'] font-black tracking-wide overflow-y-hidden">
           {/* ITEM NAME */}
           <div className="w-fit whitespace-nowrap text-[15px] text-white">
-            {item.shortName}
+            {itemShortName(lang, item)}
           </div>
 
           {/* FLEA MARKET: what the whole item is worth, then per slot */}
           <div className="whitespace-nowrap">
-            {item.availableOnFleaMarket && item.prices.stale && <span className="text-stone-400">Old quote · </span>}
+            {item.availableOnFleaMarket && item.prices.stale && <span className="text-stone-400">{t("Old quote")} · </span>}
             {item.availableOnFleaMarket ? (
               fleaLocked ? (
                 <span className="text-stone-500 tracking-wider">
                   <span className="font-['Nunito']">{symbol}</span>
-                  {numberWithCommas(fleaPriceToUse)}
+                  {formatNumber(lang, fleaPriceToUse)}
                   <span className="ml-1 text-[12px]">
-                    (lvl {item.fleaUnlockLevel})
+                    ({t("lvl {n}", item.fleaUnlockLevel)})
                   </span>
                 </span>
               ) : (
                 <>
                   <span className="tracking-wider">
                     <span className="font-['Nunito']">{symbol}</span>
-                    {numberWithCommas(fleaPriceToUse)}
+                    {formatNumber(lang, fleaPriceToUse)}
                   </span>
                   {perSlot && (
                     <span className="ml-1.5 text-[12px] text-stone-500 tracking-wider">
                       <span className="font-['Nunito']">{symbol}</span>
-                      {numberWithCommas(fleaPricePerSlot)}/slot
+                      {formatNumber(lang, fleaPricePerSlot)}{t("/slot")}
                     </span>
                   )}
                 </>
               )
             ) : (
-              <span className="text-stone-400">Unavailable on Flea</span>
+              <span className="text-stone-400">{t("Unavailable on Flea")}</span>
             )}
           </div>
 
@@ -142,16 +148,16 @@ export function Tooltip() {
           <div className="whitespace-nowrap">
             <span className="tracking-wider">
               <span className="font-['Nunito']">₽</span>
-              {numberWithCommas(traderPrice)}
+              {formatNumber(lang, traderPrice)}
             </span>
             <span className="capitalize">
               <span className="mr-1"></span>(
-              {item.prices?.trader?.name ?? "N/A"})
+              {traderName(lang, item.prices?.trader) || "N/A"})
             </span>
             {perSlot && traderPrice > 0 && (
               <span className="ml-1.5 text-[12px] text-stone-500 tracking-wider">
                 <span className="font-['Nunito']">₽</span>
-                {numberWithCommas(traderPricePerSlot)}/slot
+                {formatNumber(lang, traderPricePerSlot)}{t("/slot")}
               </span>
             )}
           </div>
@@ -162,7 +168,7 @@ export function Tooltip() {
           ))}
           {hiddenTaskCount > 0 && (
             <div className="whitespace-nowrap text-stone-500">
-              +{hiddenTaskCount} more
+              {t("+{n} more", hiddenTaskCount)}
             </div>
           )}
         </div>
@@ -184,10 +190,11 @@ export function Tooltip() {
 // How the round does against each armour class, 1 at the top through 6, in
 // the same colours the chart these numbers come from uses
 function AmmoArmor({ ratings }: { ratings: readonly number[] }) {
+  const { t } = useLanguage();
   return (
     <div className="p-1.5 bg-stone-900/95 border border-stone-700 rounded h-fit w-fit text-sm text-stone-300 font-['Bender'] font-black tracking-wide">
       <div className="whitespace-nowrap text-[11px] text-stone-500 leading-tight">
-        ARMOR
+        {t("ARMOR")}
       </div>
       {ARMOR_CLASSES.map((armorClass, index) => {
         const { bg, fg } = gradeStyle(ratings[index]);
@@ -222,12 +229,13 @@ function AmmoDamage({
   projectiles: number;
   tier: number;
 }) {
+  const { t } = useLanguage();
   const { bg, fg } = gradeStyle(tier);
 
   return (
     <div className="p-1.5 bg-stone-900/95 border border-stone-700 rounded h-fit w-fit text-sm text-stone-300 font-['Bender'] font-black tracking-wide">
       <div className="whitespace-nowrap text-[11px] text-stone-500 leading-tight">
-        DMG
+        {t("DMG")}
       </div>
       <div className="flex items-center gap-1 mt-0.5">
         <span className="whitespace-nowrap text-[15px] text-white leading-tight">
@@ -245,6 +253,7 @@ function AmmoDamage({
 }
 
 function TooltipTask({ task }: { task: ItemTask }) {
+  const { lang, t } = useLanguage();
   // Progress-aware coloring (needs a TarkovTracker token, neutral without):
   // green = requirement is currently doable, dim = locked behind other
   // quests/levels ("done" entries are filtered out before rendering)
@@ -272,8 +281,9 @@ function TooltipTask({ task }: { task: ItemTask }) {
         {task.inRaid ? <polyline points="22 4 12 14.01 9 11.01" /> : null}
       </svg>
       <span className="mx-1">{task.count} - </span>
-      <span className="capitalize">{task.task}</span>
-      {task.status === "locked" && <span className="ml-1">(later)</span>}
+      {/* Russian titles are only capitalised at the start */}
+      <span className={lang === "ru" ? "" : "capitalize"}>{taskName(lang, task)}</span>
+      {task.status === "locked" && <span className="ml-1">{t("(later)")}</span>}
     </div>
   );
 }

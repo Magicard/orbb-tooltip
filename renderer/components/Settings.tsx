@@ -4,10 +4,15 @@ import {
   ENABLE_PROGRESS,
   GameMode,
   GAME_MODE_LABELS,
+  Language,
   DEFAULT_QUEST_PANEL_HOTKEY,
   DEFAULT_QUEST_SCAN_HOTKEY,
   DEFAULT_MAP_HOTKEY,
 } from "../../models/UserConfig";
+import { TextKey } from "../../models/i18n";
+import { setLanguage, useLanguage } from "../state/language";
+
+const LANGUAGES: [Language, string][] = [["ru", "Русский"], ["en", "English"]];
 
 interface SettingsProps {
   onClose: () => void;
@@ -88,6 +93,7 @@ export default function Settings({
   showPerSlotPrice,
   onShowPerSlotPriceChange,
 }: SettingsProps) {
+  const { lang, t } = useLanguage();
   const [localSoundEnabled, setLocalSoundEnabled] = useState(soundEnabled);
   const [localSoundVolume, setLocalSoundVolume] = useState(soundVolume);
   const [localEnableTooltips, setLocalEnableTooltips] =
@@ -139,7 +145,8 @@ export default function Settings({
       .catch(() => undefined);
   }, []);
   const [isValidatingApiKey, setIsValidatingApiKey] = useState(false);
-  const [apiKeyValidationMessage, setApiKeyValidationMessage] = useState("");
+  const [apiKeyValidationMessage, setApiKeyValidationMessage] =
+    useState<TextKey | "">("");
   const [isValidatingTrackerToken, setIsValidatingTrackerToken] =
     useState(false);
   const [trackerTokenMessage, setTrackerTokenMessage] = useState("");
@@ -216,6 +223,19 @@ export default function Settings({
   useEffect(() => {
     setLocalShowPerSlotPrice(showPerSlotPrice);
   }, [showPerSlotPrice]);
+
+  const handleLanguageChange = async (next: Language) => {
+    setLanguage(next);
+
+    // Save to user config; the overlay window follows the saved value
+    try {
+      const config: UserConfig = await window.electron.getUserConfig();
+      config.language = next;
+      await window.electron.setUserConfig(config);
+    } catch (error) {
+      console.error("Failed to save user config:", error);
+    }
+  };
 
   const handleSoundToggle = async (enabled: boolean) => {
     setLocalSoundEnabled(enabled);
@@ -653,12 +673,12 @@ export default function Settings({
     <div className="fixed inset-0 bg-stone-900/95 z-50 flex justify-center overflow-y-auto max-h-screen py-4 font-['Bender'] tracking-wide [scrollbar-width:thin] [scrollbar-color:#57534e_transparent]">
       <div className="bg-stone-800/70 border border-stone-700 rounded-lg p-4 max-w-md w-full mx-4 h-fit">
         <div className="flex justify-between items-center mb-2">
-          <h2 className="text-[11px] uppercase tracking-widest text-stone-400 font-bold">Settings</h2>
+          <h2 className="text-[11px] uppercase tracking-widest text-stone-400 font-bold">{t("Settings")}</h2>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowHelp(x => !x)}
               className={showHelp ? "bg-stone-50 hover:bg-stone-100 transition-colors p-1 rounded-md" : "bg-stone-800 hover:bg-stone-900 transition-colors p-1 rounded-md"}
-              aria-label="Help"
+              aria-label={t("Help")}
             >
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" className={showHelp ? "size-6 fill-stone-800" : "size-6 fill-stone-50"}>
                 <path d="M224 224C224 171 267 128 320 128C373 128 416 171 416 224C416 266.7 388.1 302.9 349.5 315.4C321.1 324.6 288 350.7 288 392L288 416C288 433.7 302.3 448 320 448C337.7 448 352 433.7 352 416L352 392C352 390.3 352.6 387.9 355.5 384.7C358.5 381.4 363.4 378.2 369.2 376.3C433.5 355.6 480 295.3 480 224C480 135.6 408.4 64 320 64C231.6 64 160 135.6 160 224C160 241.7 174.3 256 192 256C209.7 256 224 241.7 224 224zM320 576C342.1 576 360 558.1 360 536C360 513.9 342.1 496 320 496C297.9 496 280 513.9 280 536C280 558.1 297.9 576 320 576z"/>
@@ -667,7 +687,7 @@ export default function Settings({
             <button
               onClick={onClose}
               className="text-white hover:text-stone-300 transition-colors"
-              aria-label="Close settings"
+              aria-label={t("Close settings")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -690,55 +710,81 @@ export default function Settings({
       {showHelp ? (
         <div className="text-white space-y-4">
           <div>
-            <h3 className="text-lg font-semibold mb-2">Keyboard Shortcuts</h3>
+            <h3 className="text-lg font-semibold mb-2">{t("Keyboard Shortcuts")}</h3>
             <div className="space-y-1 text-sm">
               <div className="flex justify-between">
                 <span className="font-bold">F1</span>
-                <span>Toggle main window visibility</span>
+                <span>{t("Toggle main window visibility")}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-bold">F2</span>
-                <span>Delete lowest value item</span>
+                <span>{t("Delete lowest value item")}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-bold">F3</span>
-                <span>Delete last scanned item</span>
+                <span>{t("Delete last scanned item")}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-bold">F4</span>
-                <span>Add +1 to last scanned item count</span>
+                <span>{t("Add +1 to last scanned item count")}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-bold">F6</span>
-                <span>Start scanning calibration</span>
+                <span>{t("Start scanning calibration")}</span>
               </div>
             </div>
           </div>
 
           <div>
-            <h3 className="text-lg font-semibold mb-2">Need help?</h3>
+            <h3 className="text-lg font-semibold mb-2">{t("Need help?")}</h3>
             <p className="text-sm text-stone-300">
-              For help or more info about the project, see <a href="https://github.com/Magicard/orbb-tooltip" target="_blank" rel="noreferrer" className="text-green-500 hover:text-green-600">github.com/Magicard/orbb-tooltip</a>
+              {t("For help or more info about the project, see")} <a href="https://github.com/Magicard/orbb-tooltip" target="_blank" rel="noreferrer" className="text-green-500 hover:text-green-600">github.com/Magicard/orbb-tooltip</a>
             </p>
           </div>
 
           <div className="border-t border-stone-600 pt-4">
             <p className="text-sm text-stone-400 text-center">
-              Made by Sammer
+              {t("Made by Sammer")}
             </p>
           </div>
         </div> ) : (
           <div className="text-white space-y-4">
+            {/* Language: titled in both, so it can be found from either */}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium">Язык / Language</span>
+              <div
+                role="radiogroup"
+                aria-label="Язык / Language"
+                className="inline-flex shrink-0 rounded-md overflow-hidden border border-stone-600"
+              >
+                {LANGUAGES.map(([code, label]) => (
+                  <button
+                    key={code}
+                    role="radio"
+                    aria-checked={lang === code}
+                    onClick={() => handleLanguageChange(code)}
+                    className={`px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      lang === code
+                        ? "bg-green-500 text-white"
+                        : "bg-stone-700 text-stone-300 hover:bg-stone-600"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex items-center justify-between">
               <div>
                 <label
                   htmlFor="sound-toggle"
                   className="text-sm font-medium cursor-pointer"
                 >
-                  Sound Effects
+                  {t("Sound Effects")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Play a sound when items are scanned
+                  {t("Play a sound when items are scanned")}
                 </p>
               </div>
               <button
@@ -766,7 +812,7 @@ export default function Settings({
                     htmlFor="volume-slider"
                     className="text-sm font-medium"
                   >
-                    Volume
+                    {t("Volume")}
                   </label>
                   <span className="text-sm text-stone-400">
                     {Math.round(localSoundVolume * 100)}%
@@ -797,10 +843,10 @@ export default function Settings({
                   htmlFor="tooltips-toggle"
                   className="text-sm font-medium cursor-pointer"
                 >
-                  Enable Tooltips
+                  {t("Enable Tooltips")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Show item price tooltips when hovering over items in-game
+                  {t("Show item price tooltips when hovering over items in-game")}
                 </p>
               </div>
               <button
@@ -827,10 +873,10 @@ export default function Settings({
                   htmlFor="frameless-toggle"
                   className="text-sm font-medium cursor-pointer"
                 >
-                  Frameless Mode
+                  {t("Frameless Mode")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Hide the window frame and title bar
+                  {t("Hide the window frame and title bar")}
                 </p>
               </div>
               <button
@@ -857,10 +903,10 @@ export default function Settings({
                   htmlFor="alwaysontop-toggle"
                   className="text-sm font-medium cursor-pointer"
                 >
-                  Always On Top
+                  {t("Always On Top")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Keep the application window above all other windows. Toggle off and on to force refresh.
+                  {t("Keep the application window above all other windows. Toggle off and on to force refresh.")}
                 </p>
               </div>
               <button
@@ -887,10 +933,10 @@ export default function Settings({
                   htmlFor="api-key-input"
                   className="text-sm font-medium"
                 >
-                  Tarkov Market API Key
+                  {t("Tarkov Market API Key")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Enter your Tarkov Market API key (optional)
+                  {t("Enter your Tarkov Market API key (optional)")}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -899,7 +945,7 @@ export default function Settings({
                   type="password"
                   value={localTarkovMarketApiKey}
                   onChange={(e) => setLocalTarkovMarketApiKey(e.target.value)}
-                  placeholder="Enter API key..."
+                  placeholder={t("Enter API key...")}
                   className="flex-1 px-3 w-[105px] py-1 bg-stone-700 border border-stone-600 rounded-md text-white placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
                 />
                 <button
@@ -928,7 +974,7 @@ export default function Settings({
                     ? "text-green-400"
                     : "text-red-400"
                 }`}>
-                  {apiKeyValidationMessage}
+                  {t(apiKeyValidationMessage)}
                 </p>
               )}
             </div>
@@ -1039,14 +1085,14 @@ export default function Settings({
             {/* Game Mode */}
             <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="text-sm font-medium">Game Mode</span>
+                <span className="text-sm font-medium">{t("Game Mode")}</span>
                 <p className="text-xs text-stone-400">
-                  Which flea market to price from: regular PvP, the seasonal PvP wipe, or PvE (tarkov.dev data only)
+                  {t("Which flea market to price from: regular PvP, the seasonal PvP wipe, or PvE (tarkov.dev data only)")}
                 </p>
               </div>
               <div
                 role="radiogroup"
-                aria-label="Game mode"
+                aria-label={t("Game Mode")}
                 className="inline-flex shrink-0 rounded-md overflow-hidden border border-stone-600"
               >
                 {(Object.keys(GAME_MODE_LABELS) as GameMode[]).map((mode) => (
@@ -1061,7 +1107,7 @@ export default function Settings({
                         : "bg-stone-700 text-stone-300 hover:bg-stone-600"
                     }`}
                   >
-                    {GAME_MODE_LABELS[mode]}
+                    {t(GAME_MODE_LABELS[mode])}
                   </button>
                 ))}
               </div>
@@ -1172,10 +1218,10 @@ export default function Settings({
                   htmlFor="show-per-slot-price-toggle"
                   className="text-sm font-medium cursor-pointer"
                 >
-                  Show Price Per Slot
+                  {t("Show Price Per Slot")}
                 </label>
                 <p className="text-xs text-stone-400">
-                  Tooltips always show what the whole item sells for; this adds the value per inventory slot for items bigger than 1x1
+                  {t("Tooltips always show what the whole item sells for; this adds the value per inventory slot for items bigger than 1x1")}
                 </p>
               </div>
               <button
@@ -1202,14 +1248,14 @@ export default function Settings({
                   htmlFor="score-slider"
                   className="text-sm font-medium"
                 >
-                  Search Sensitivity
+                  {t("Search Sensitivity")}
                 </label>
                 <span className="text-sm text-stone-400">
                   {localLowestAcceptableScore}
                 </span>
               </div>
               <p className="text-xs text-stone-400">
-                Lower = more results (potentially wrong), Higher = more accurate results (fewer matches)
+                {t("Lower = more results (potentially wrong), Higher = more accurate results (fewer matches)")}
               </p>
               <input
                 id="score-slider"
@@ -1231,15 +1277,15 @@ export default function Settings({
             {/* Border Color RGB Inputs */}
             <div className="space-y-1">
               <label className="text-sm font-medium">
-                Border Color Override
+                {t("Border Color Override")}
               </label>
               <p className="text-xs text-stone-400">
-                Override the default border color used for scanning (RGB values 0-255, <span className="font-bold">requires restart</span>)
+                {t("Override the default border color used for scanning (RGB values 0-255,")} <span className="font-bold">{t("requires restart")}</span>)
               </p>
               <div className="flex gap-2 items-center">
                 <div className="flex-1">
                   <label htmlFor="border-red" className="block text-sm text-stone-300">
-                    Red
+                    {t("Red")}
                   </label>
                   <input
                     id="border-red"
@@ -1253,7 +1299,7 @@ export default function Settings({
                 </div>
                 <div className="flex-1">
                   <label htmlFor="border-green" className="block text-sm text-stone-300">
-                    Green
+                    {t("Green")}
                   </label>
                   <input
                     id="border-green"
@@ -1267,7 +1313,7 @@ export default function Settings({
                 </div>
                 <div className="flex-1">
                 <label htmlFor="border-blue" className="block text-sm text-stone-300">
-                    Blue
+                    {t("Blue")}
                   </label>
                   <input
                     id="border-blue"
@@ -1291,10 +1337,10 @@ export default function Settings({
                     htmlFor="mainwindow-toggle"
                     className="text-sm font-medium cursor-pointer"
                   >
-                    Main Window Toggle (F1)
+                    {t("Main Window Toggle (F1)")}
                   </label>
                   <p className="text-xs text-stone-400">
-                    Toggle main window visibility
+                    {t("Toggle main window visibility")}
                   </p>
                 </div>
                 <button
@@ -1321,10 +1367,10 @@ export default function Settings({
                     htmlFor="deletelowest-toggle"
                     className="text-sm font-medium cursor-pointer"
                   >
-                    Delete Lowest Item (F2)
+                    {t("Delete Lowest Item (F2)")}
                   </label>
                   <p className="text-xs text-stone-400">
-                    Delete the lowest value item from the list
+                    {t("Delete the lowest value item from the list")}
                   </p>
                 </div>
                 <button
@@ -1351,10 +1397,10 @@ export default function Settings({
                     htmlFor="deletelast-toggle"
                     className="text-sm font-medium cursor-pointer"
                   >
-                    Delete Last Item (F3)
+                    {t("Delete Last Item (F3)")}
                   </label>
                   <p className="text-xs text-stone-400">
-                    Delete the most recently scanned item
+                    {t("Delete the most recently scanned item")}
                   </p>
                 </div>
                 <button
@@ -1381,10 +1427,10 @@ export default function Settings({
                     htmlFor="incrementlast-toggle"
                     className="text-sm font-medium cursor-pointer"
                   >
-                    Increment Last Item (F4)
+                    {t("Increment Last Item (F4)")}
                   </label>
                   <p className="text-xs text-stone-400">
-                    Add +1 to the most recently scanned item count
+                    {t("Add +1 to the most recently scanned item count")}
                   </p>
                 </div>
                 <button
@@ -1411,10 +1457,10 @@ export default function Settings({
                     htmlFor="screencalibration-toggle"
                     className="text-sm font-medium cursor-pointer"
                   >
-                    Screen Calibration (F6)
+                    {t("Screen Calibration (F6)")}
                   </label>
                   <p className="text-xs text-stone-400">
-                    Start the scanning calibration process
+                    {t("Start the scanning calibration process")}
                   </p>
                 </div>
                 <button

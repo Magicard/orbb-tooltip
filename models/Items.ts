@@ -151,6 +151,7 @@ export default class Items {
   private foldedDigits: NameMap = new Map();
   private byLength = new Map<number, string[]>();
   private translations = new Map<GameMode, Record<string, string>>();
+  private ruTraders = new Map<GameMode, Record<string, string>>();
   // Repairs already logged, so hovering the same misread does not spam
   private loggedRepairs = new Map<string, number>();
   taskData: TaskData = new TaskData();
@@ -179,8 +180,9 @@ export default class Items {
       log.warn("Russian names unavailable, using cached aliases if present", error);
       return this.translations.get(gameMode);
     });
+    const russianTraders = this.getRussianTraderNames(gameMode);
     const publish = async (catalog: Item[]) => {
-      const ru = await russian;
+      const [ru, ruTraders] = await Promise.all([russian, russianTraders]);
       if (generation !== this.fetchGeneration) return;
       if (!catalog.length) throw new Error("Empty item catalog");
       if (ru) {
@@ -190,6 +192,9 @@ export default class Items {
           item.ruName = ru[`${id} Name`];
           item.ruShortName = ru[`${id} ShortName`];
         }
+      }
+      for (const { prices: { trader } } of catalog) {
+        trader.ruName = ruTraders[(trader.name ?? "").toLowerCase()];
       }
       // A price-only refresh can reuse the search structures. They contain
       // IDs, so replacing the ID lookup still serves the latest prices.
@@ -462,6 +467,25 @@ export default class Items {
     }
 
     return traderNamesById;
+  }
+
+  // English trader name (lower case) -> Russian. Keyed by name because the
+  // Tarkov Market provider has no trader ids. Never rejects: display only.
+  private async getRussianTraderNames(gameMode: GameMode): Promise<Record<string, string>> {
+    try {
+      const [en, ru] = await Promise.all(["en", "ru"].map((lang) =>
+        fetchTarkovDevJson<TarkovDevTranslationsResponse>(`/${gameMode}/traders_${lang}`, 6500)
+      ));
+      const names: Record<string, string> = {};
+      for (const [key, name] of Object.entries(en.data ?? {})) {
+        if (key.endsWith(" Nickname") && ru.data?.[key]) names[name.toLowerCase()] = ru.data[key];
+      }
+      this.ruTraders.set(gameMode, names);
+      return names;
+    } catch (error) {
+      log.warn("Russian trader names unavailable, using cached names if present", error);
+      return this.ruTraders.get(gameMode) ?? {};
+    }
   }
 
   initializeSearchIndex(): void {

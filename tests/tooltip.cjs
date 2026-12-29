@@ -7,6 +7,8 @@ log.transports.console.level = false;
 const Items = require("../models/Items").default;
 const { fleaPrice, fleaQuote, getItemsPricePerSlot } = require("../utils");
 const { seasonPrice } = require("../models/seasonPrices");
+const { formatNumber, itemShortName, taskName, traderName, translate } = require("../models/i18n");
+const { getLanguage } = require("../models/UserConfig");
 
 function catalog() {
   const items = new Items();
@@ -95,6 +97,56 @@ test("season ignores optional API key, refresh replaces prices and names, failed
   assert.equal(items.search("Graphics card").id, "a");
 });
 
+test("trader, quest and hideout names load in both languages and fall back to English", async (t) => {
+  const original = global.fetch;
+  t.after(() => { global.fetch = original; });
+  let offline = false;
+  const responses = {
+    items: { items: { a: { id: "a", width: 1, height: 1, types: [], sellToTrader: [{ trader: "m", priceRUB: 11519 }] } } },
+    items_en: { "a Name": "AK-74M rifle", "a ShortName": "AK-74M" },
+    items_ru: { "a Name": "Автомат АК-74М", "a ShortName": "АК-74М" },
+    traders: { m: { id: "m", name: "m Nickname" } },
+    traders_en: { "m Nickname": "Mechanic" }, traders_ru: { "m Nickname": "Механик" },
+    tasks: { tasks: { q: { id: "q", name: "q name", objectives: [{ type: "giveItem", items: ["a", "b"], count: 1 }] } } },
+    tasks_en: { "q name": "The Punisher - Part 5" }, tasks_ru: { "q name": "Каратель. Часть 5" },
+    hideout: { h: { id: "h", name: "area", levels: [{ id: "h1", level: 2, itemRequirements: [{ item: "a", count: 3 }] }] } },
+    hideout_en: { area: "Workbench" }, hideout_ru: { area: "Верстак" },
+  };
+  global.fetch = async (url) => {
+    const name = url.split("/").pop();
+    if (offline && name.endsWith("_ru")) throw Error("offline");
+    return { ok: true, json: async () => ({ data: responses[name] }) };
+  };
+  const load = async () => {
+    const items = new Items();
+    await items.fetchItems();
+    await items.attachItemTasks(items.getItemTasksMap("regular"), items.fetchGeneration);
+    return items;
+  };
+  const names = (item, lang) => [itemShortName(lang, item), traderName(lang, item.prices.trader), ...item.tasks.map(task => taskName(lang, task))];
+  const english = ["AK-74M", "Mechanic", "The Punisher - Part 5 (any of 2)", "Workbench 2"];
+  const item = (await load()).getItemById("a");
+  assert.deepEqual(names(item, "ru"), ["АК-74М", "Механик", "Каратель. Часть 5 (любой из 2)", "Верстак 2"]);
+  assert.deepEqual(names(item, "en"), english);
+  offline = true;
+  const items = await load();
+  assert.deepEqual(names(items.getItemById("a"), "ru"), english);
+  // The failed download is retried rather than cached for the session
+  offline = false;
+  await items.fetchItems();
+  await items.attachItemTasks(items.getItemTasksMap("regular"), items.fetchGeneration);
+  assert.equal(taskName("ru", items.getItemById("a").tasks[1]), "Верстак 2");
+});
+
+test("language setting, placeholders and number grouping", () => {
+  assert.equal(getLanguage({}), "ru");
+  assert.equal(getLanguage({ language: "en" }), "en");
+  assert.equal(translate("ru", "lvl {n}", 25), "ур. 25");
+  assert.equal(translate("en", "+{n} more", 3), "+3 more");
+  assert.equal(formatNumber("ru", 1234567), "1\u00a0234\u00a0567");
+  assert.equal(formatNumber("en", 11519), "11,519");
+});
+
 test("UTF-8 lines survive chunking, stale cursor reads are ignored and movement clears the overlay", async (t) => {
   const key = require.resolve("electron");
   const old = require.cache[key];
@@ -116,7 +168,9 @@ test("UTF-8 lines survive chunking, stale cursor reads are ignored and movement 
   reader.onNewData("IGNORE||CONFIG FILE FOUND\nВидеокарта||40,40\nБлок пи");
   assert.equal(sent.length, 0);
   reader.onNewData("тания||42,55\r\n");
-  assert.equal(sent[0].shortName, "БП");
+  // Both names are sent: the overlay picks one by the language setting
+  assert.equal(itemShortName("ru", sent[0]), "БП");
+  assert.equal(itemShortName("en", sent[0]), "PSU");
   reader.onNewData("MOUSEMOVE\n");
   assert.equal(sent[1], null);
   assert.equal(reader.getHoveredItem(), null);

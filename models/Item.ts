@@ -29,11 +29,13 @@ type ItemPrices = {
 
 type TraderPrice = {
   name: string;
+  ruName?: string;
   price: number;
 };
 
 export type ItemTask = {
   task: string;
+  ruTask?: string;
   count: number;
   inRaid: boolean;
   // "task" (quest) or "hideout" (station upgrade); older data had neither
@@ -55,6 +57,8 @@ export class ClientItem extends Item {
     this.name = item.name;
     this.prices = item.prices;
     this.shortName = item.shortName;
+    this.ruName = item.ruName;
+    this.ruShortName = item.ruShortName;
     this.slots = item.slots;
     this.tasks = item.tasks;
     this.count = 1;

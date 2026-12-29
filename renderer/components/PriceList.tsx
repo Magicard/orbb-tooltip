@@ -16,7 +16,6 @@ import {
   fleaPrice,
   fleaQuote,
   getItemsPricePerSlot,
-  numberWithCommas,
 } from "../../utils";
 import { ClientItem } from "../../models/Item";
 import NumberFlow, { useCanAnimate } from "@number-flow/react";
@@ -30,9 +29,13 @@ import {
   GameMode,
   GAME_MODE_LABELS,
   getGameMode,
+  getLanguage,
 } from "../../models/UserConfig";
+import { formatNumber, itemShortName, traderName } from "../../models/i18n";
+import { setLanguage, useLanguage } from "../state/language";
 
 export default function PriceList() {
+  const { t } = useLanguage();
   const priceListHook = useHookstate(PRICE_LIST);
   const inScreenConfigHook = useHookstate(IN_SCREEN_CONFIG);
   const screenConfigStepHook = useHookstate(SCREEN_CONFIG_STEP);
@@ -111,6 +114,7 @@ export default function PriceList() {
     const loadUserConfig = async () => {
       try {
         const config = await window.electron.getUserConfig();
+        setLanguage(getLanguage(config));
         setSoundEnabled(config.soundEnabled ?? true);
         setSoundVolume(config.soundVolume ?? 1.0);
         setEnableTooltips(config.enableTooltips ?? false);
@@ -220,12 +224,10 @@ export default function PriceList() {
     return (
       <div className="flex flex-col h-full justify-center items-center text-center">
         <h2 className="text-base font-bold mb-2">
-          Initial Screen Calibration Needed
+          {t("Initial Screen Calibration Needed")}
         </h2>
         <p className="text-sm">
-          Please press F6 to start the screen scanning configuration process.
-          This is a simple 30 second process to calibrate the OCR for your
-          screen.
+          {t("Please press F6 to start the screen scanning configuration process. This is a simple 30 second process to calibrate the OCR for your screen.")}
         </p>
       </div>
     );
@@ -235,7 +237,7 @@ export default function PriceList() {
     return (
       <div className="flex flex-col h-full justify-center items-center text-center">
         <h2 className="text-base font-bold mb-2">
-          Fetching Item Prices from Database
+          {t("Fetching Item Prices from Database")}
         </h2>
         <div>
           <svg
@@ -258,11 +260,10 @@ export default function PriceList() {
     return (
       <div className="flex flex-col h-full justify-center items-center text-center">
         <h2 className="text-base font-bold mb-2">
-          Fetching Items from Database Failed
+          {t("Fetching Items from Database Failed")}
         </h2>
         <p className="text-sm">
-          Please try restarting the application and trying again or try again
-          later.
+          {t("Please try restarting the application and trying again or try again later.")}
         </p>
       </div>
     );
@@ -273,7 +274,7 @@ export default function PriceList() {
       return (
         <div className="flex flex-col h-full justify-center items-center text-center">
           <h2 className="text-base font-bold mb-2">
-            Screen Configuration Initializing
+            {t("Screen Configuration Initializing")}
           </h2>
           <div>
             <svg
@@ -294,11 +295,10 @@ export default function PriceList() {
       return (
         <div className="flex flex-col h-full justify-center items-center text-center">
           <h2 className="text-base font-bold mb-1">
-            Screen Configuration Started
+            {t("Screen Configuration Started")}
           </h2>
           <p className="text-sm">
-            Please hover over any item with the item's tooltip visible as shown
-            below then press F6.
+            {t("Please hover over any item with the item's tooltip visible as shown below then press F6.")}
           </p>
           <img
             src={
@@ -312,10 +312,10 @@ export default function PriceList() {
       return (
         <div className="flex flex-col h-full justify-center items-center text-center">
           <h2 className="text-base font-bold mb-2">
-            Scanning Single Row Dimensions
+            {t("Scanning Single Row Dimensions")}
           </h2>
           <p className="text-sm text-red-500 font-bold mb-2">
-            DON'T MOVE YOUR MOUSE
+            {t("DON'T MOVE YOUR MOUSE")}
           </p>
           <div>
             <svg
@@ -335,13 +335,12 @@ export default function PriceList() {
     } else if (screenConfigStep === 4) {
       return (
         <div className="flex flex-col h-full justify-center items-center text-center">
-          <h2 className="text-base font-bold mb-2">Configuration Complete</h2>
+          <h2 className="text-base font-bold mb-2">{t("Configuration Complete")}</h2>
           <p className="text-sm text-red-500 font-bold mb-2">
-            PLEASE RESTART THIS APPLICATION TO SAVE CHANGES
+            {t("PLEASE RESTART THIS APPLICATION TO SAVE CHANGES")}
           </p>
           <p className="text-sm">
-            If you are still running into issues, open an issue on GitHub
-            (Settings &gt; help).
+            {t("If you are still running into issues, open an issue on GitHub (Settings > help).")}
           </p>
         </div>
       );
@@ -349,7 +348,7 @@ export default function PriceList() {
   }
 
   if (priceList) {
-    const modeLabel = GAME_MODE_LABELS[gameMode] ?? gameMode;
+    const modeLabel = t(GAME_MODE_LABELS[gameMode] ?? "PvP");
     return (
       <div className="tracking-wide flex flex-col h-full font-['Bender'] text-stone-200">
         <audio ref={itemScannedAudioRef} id="item-added-sound" src={ScannedSound} />
@@ -409,7 +408,7 @@ export default function PriceList() {
             <div className="text-[15px] font-black text-white truncate">
               {profile.displayName ?? "ORBB ToolTip"}
               {profile.playerLevel !== null && (
-                <span className="ml-1.5 text-[11px] font-bold text-stone-400">LVL {profile.playerLevel}</span>
+                <span className="ml-1.5 text-[11px] font-bold text-stone-400">{t("LVL {n}", profile.playerLevel)}</span>
               )}
             </div>
             <div className="text-[10px] uppercase tracking-widest text-stone-500">
@@ -418,7 +417,7 @@ export default function PriceList() {
             </div>
           </div>
           <HeaderButton
-            title="Calibrate the tooltip scanner (F6)"
+            title={t("Calibrate the tooltip scanner (F6)")}
             onClick={() => window.electron.requestCalibration()}
           >
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
@@ -427,7 +426,7 @@ export default function PriceList() {
               <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
             </svg>
           </HeaderButton>
-          <HeaderButton title="Settings" onClick={() => setShowSettings(true)}>
+          <HeaderButton title={t("Settings")} onClick={() => setShowSettings(true)}>
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -437,16 +436,16 @@ export default function PriceList() {
 
         {/* SEARCH LOG */}
         <div className="text-[11px] uppercase tracking-widest text-stone-400 font-bold px-1 mb-1 flex items-baseline">
-          Search log
+          {t("Search log")}
           {searchLog.length > 0 && <span className="ml-1.5 text-stone-600">{searchLog.length}</span>}
           <span className="ml-auto text-[10px] normal-case tracking-normal font-normal text-stone-600">
-            click a row to remove it
+            {t("click a row to remove it")}
           </span>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5 [scrollbar-width:thin] [scrollbar-color:#57534e_transparent]">
           {searchLog.length === 0 && (
             <div className="text-sm text-stone-500 px-1 py-2">
-              Hover an item in the game with the tooltip open and it lands here.
+              {t("Hover an item in the game with the tooltip open and it lands here.")}
             </div>
           )}
           {searchLog.map((item) => (
@@ -461,8 +460,8 @@ export default function PriceList() {
 
         {/* TOTALS */}
         <div className="shrink-0 grid grid-cols-2 gap-2 mt-2 select-none">
-          <TotalBox label="Market total" value={totals.market} />
-          <TotalBox label="Trader total" value={totals.trader} />
+          <TotalBox label={t("Market total")} value={totals.market} />
+          <TotalBox label={t("Trader total")} value={totals.trader} />
         </div>
       </div>
     );
@@ -493,13 +492,14 @@ function HeaderButton({
 }
 
 function TotalBox({ label, value }: { label: string; value: number }) {
+  const { lang } = useLanguage();
   return (
     <div className="rounded border border-stone-700 bg-stone-800/70 px-2.5 py-1.5">
       <div className="text-[10px] uppercase tracking-widest text-stone-400 font-bold">{label}</div>
       <div className="flex items-baseline gap-0.5 text-white">
         <span className="font-['Nunito'] text-sm font-black">₽</span>
         <span className="text-xl font-black tracking-wider tabular-nums">
-          <NumberFlow value={value} />
+          <NumberFlow value={value} locales={lang === "ru" ? "ru-RU" : "en-US"} />
         </span>
       </div>
     </div>
@@ -515,9 +515,9 @@ function SearchLogRow({
   lowest: boolean;
   showPerSlot: boolean;
 }) {
+  const { lang, t } = useLanguage();
   const flea = fleaQuote(item as ClientItem);
   const trader = item.prices?.trader?.price ?? 0;
-  const traderName = item.prices?.trader?.name ?? "";
   const count = item.count > 1 ? item.count : 1;
   const remove = () => removeItemFromPriceList(item as ClientItem);
   return (
@@ -528,8 +528,8 @@ function SearchLogRow({
       )}
       onClick={remove}
       title={
-        (item.mostRecentlyAddedItem ? "Last scanned (F3 removes, F4 adds one)" : lowest ? "Lowest value (F2 removes)" : "") ||
-        "Click to remove"
+        (item.mostRecentlyAddedItem ? t("Last scanned (F3 removes, F4 adds one)") : lowest ? t("Lowest value (F2 removes)") : "") ||
+        t("Click to remove")
       }
     >
       <div className="flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
@@ -539,33 +539,33 @@ function SearchLogRow({
             item.mostRecentlyAddedItem ? "text-green-400" : lowest ? "text-red-400" : "text-white"
           )}
         >
-          {item.shortName}
+          {itemShortName(lang, item)}
         </span>
         {count > 1 && <span className="text-[11px] text-stone-400 shrink-0">x{count}</span>}
         {showPerSlot && item.slots > 1 && (
           <span className="ml-auto text-[11px] text-stone-500 shrink-0">
             <span className="font-['Nunito']">₽</span>
-            {numberWithCommas(getItemsPricePerSlot(item as ClientItem))}/slot
+            {formatNumber(lang, getItemsPricePerSlot(item as ClientItem))}{t("/slot")}
           </span>
         )}
       </div>
       <div className="flex items-baseline gap-3 text-[12px] whitespace-nowrap">
         <span className={item.availableOnFleaMarket ? "text-stone-200" : "text-stone-500"}>
-          <span className="text-stone-500 mr-1">Market</span>
+          <span className="text-stone-500 mr-1">{t("Market")}</span>
           {item.availableOnFleaMarket ? (
             <>
-              {item.prices.stale && "Old quote · "}
+              {item.prices.stale && `${t("Old quote")} · `}
               <span className="font-['Nunito']">{item.prices.symbol ?? "₽"}</span>
-              {numberWithCommas(flea * count)}
+              {formatNumber(lang, flea * count)}
             </>
           ) : (
-            "n/a"
+            t("n/a")
           )}
         </span>
         <span className="text-stone-200">
-          <span className="text-stone-500 mr-1">{traderName || "Trader"}</span>
+          <span className="text-stone-500 mr-1">{traderName(lang, item.prices?.trader) || t("Trader")}</span>
           <span className="font-['Nunito']">₽</span>
-          {numberWithCommas(trader * count)}
+          {formatNumber(lang, trader * count)}
         </span>
       </div>
     </div>

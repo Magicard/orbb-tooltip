@@ -234,6 +234,7 @@ export type QuestPanelData = {
 export type RequirementSource = TaskMeta & {
   kind: "task" | "hideout";
   name: string;
+  ruName?: string;
   stationId?: string;
   level?: number;
   // Other stations' levels that must be built first ("<stationId>-<level>")
@@ -308,7 +309,14 @@ export default class TaskData {
       return cached;
     }
 
-    const [tasksResponse, taskNames, hideoutResponse, hideoutNames] =
+    // Russian names are optional: without them the English ones are shown
+    const russian = (file: string) =>
+      fetchTarkovDevJson<TarkovDevTranslationsResponse>(`/${gameMode}/${file}`, 6500)
+        .catch((error): null => {
+          log.warn(`Russian names unavailable (${file})`, error);
+          return null;
+        });
+    const [tasksResponse, taskNames, hideoutResponse, hideoutNames, ruTaskNames, ruHideoutNames] =
       await Promise.all([
         fetchTarkovDevJson<TarkovDevTasksResponse>(`/${gameMode}/tasks`),
         fetchTarkovDevJson<TarkovDevTranslationsResponse>(
@@ -318,6 +326,8 @@ export default class TaskData {
         fetchTarkovDevJson<TarkovDevTranslationsResponse>(
           `/${gameMode}/hideout_en`
         ),
+        russian("tasks_ru"),
+        russian("hideout_ru"),
       ]);
 
     const sources: RequirementSource[] = [];
@@ -364,6 +374,7 @@ export default class TaskData {
         id: task.id,
         kind: "task",
         name: taskNames?.data?.[task.name] ?? task.name,
+        ruName: ruTaskNames?.data?.[task.name],
         minPlayerLevel: task.minPlayerLevel ?? 1,
         factionName: task.factionName,
         prerequisites: (task.taskRequirements ?? [])
@@ -379,6 +390,7 @@ export default class TaskData {
 
     for (const station of Object.values(hideoutResponse?.data ?? {})) {
       const stationName = hideoutNames?.data?.[station.name] ?? station.name;
+      const ruStationName = ruHideoutNames?.data?.[station.name];
       for (const level of station.levels ?? []) {
         const items: RequirementSource["items"] = [];
         for (const requirement of level.itemRequirements ?? []) {
@@ -399,6 +411,7 @@ export default class TaskData {
           id: level.id,
           kind: "hideout",
           name: `${stationName} ${level.level}`,
+          ruName: ruStationName && `${ruStationName} ${level.level}`,
           minPlayerLevel: 1,
           prerequisites: [],
           stationId: station.id,
@@ -411,7 +424,8 @@ export default class TaskData {
       }
     }
 
-    this.sourcesByGameMode.set(gameMode, sources);
+    // Without the Russian names, let the next refresh try for them again
+    if (ruTaskNames && ruHideoutNames) this.sourcesByGameMode.set(gameMode, sources);
     log.info(
       `Loaded ${sources.length} item-requirement sources (tasks + hideout) for ${gameMode}`
     );
@@ -591,6 +605,10 @@ export default class TaskData {
             requirement.anyOf > 1
               ? `${source.name} (any of ${requirement.anyOf})`
               : source.name,
+          ruTask:
+            source.ruName && requirement.anyOf > 1
+              ? `${source.ruName} (любой из ${requirement.anyOf})`
+              : source.ruName,
           count: requirement.count,
           inRaid: requirement.foundInRaid,
           kind: source.kind,

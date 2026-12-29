@@ -189,6 +189,7 @@ window.electron.receive(IpcConstants.ItemsDatabaseReady, async () => {
     if (!item) return { ...row, availableOnFleaMarket: false,
       prices: { latest: 0, avgDay: 0, trader: { name: "N/A", price: 0 } } };
     return { ...row, id: item.id, bsgId: item.bsgId,
+      ruName: item.ruName, ruShortName: item.ruShortName,
       prices: item.prices, availableOnFleaMarket: item.availableOnFleaMarket };
   }));
 });

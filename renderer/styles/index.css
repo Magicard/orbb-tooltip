@@ -50,6 +50,8 @@
   font-family: "Bender";
   src: url("./bender.black.otf");
   font-weight: 900;
+  /* This weight draws its author's logo for U+00A0, which groups Russian digits */
+  unicode-range: U+0-9F, U+A1-FFFF;
 }
 
 @tailwind base;

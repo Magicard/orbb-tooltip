@@ -1,6 +1,6 @@
 # ORBB ToolTip for Windows x64 · Russian and English item names
 
-This branch is based on Magicard/orbb-tooltip at `adbdd2056147cc723cb5d289fda4631be15d2856`. It adds bilingual item recognition and keeps the interface in English.
+This branch is based on Magicard/orbb-tooltip at `adbdd2056147cc723cb5d289fda4631be15d2856`. It adds bilingual item recognition and a Russian interface.
 
 ## Install the Windows preview
 
@@ -61,6 +61,10 @@ The installer and checksum are written to `out/setup`. For a clean staging direc
 2. Enable tooltips in Settings and select the correct market. Use Tarkov in Borderless mode on the primary monitor. ORBB's Frameless Mode only affects its own window.
 3. Hover an item until Tarkov shows its name. Moving the mouse clears the extra tooltip. Both languages use the same scanner with no language switch.
 4. If neither language works, use the original calibration procedure. Hover an item with its tooltip visible, press F6 twice without moving the mouse, wait for completion, then restart ORBB.
+
+## Interface language
+
+The app and overlay start in Russian. Switch between Русский and English at the top of Settings; it applies at once and does not affect recognition. Item, trader, quest and hideout names come from tarkov.dev, with English shown where a Russian name is unavailable. The disabled quest panel, map and Tracker settings are not translated.
 
 ## What to check
 

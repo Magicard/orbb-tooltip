@@ -446,9 +446,6 @@ export default class OCRProcess {
             else if (/mule/i.test(itemName)) repaired = "M.U.L.E stimulant injector";
             if (repaired !== itemName) item = this.items.search(repaired, score);
           }
-          if (item && russian && item.ruShortName) {
-            item = { ...item, shortName: item.ruShortName };
-          }
 
           // Log misses so "hovered but nothing happened" is diagnosable
           // from the log file (raw OCR text vs. the item database)

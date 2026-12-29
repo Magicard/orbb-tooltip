@@ -32,6 +32,7 @@ function userConfigFileDoesNotExist(userDataPath: string): boolean {
 
 function createUserConfigFile(userDataPath: string): void {
   const newUserConfig: UserConfig = {
+    language: "ru",
     mainWindow: {
       width: 600,
       height: 400,
