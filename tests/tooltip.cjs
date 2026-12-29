@@ -35,6 +35,19 @@ test("bilingual full names, mixed scripts, OCR repairs and trader price lines", 
   assert.equal(items.search("Штурмовая винтовка Colt M4A1 5.56x45 По умолчанию", 50)?.id, "rifle2");
 });
 
+test("a trader's refusal or a detached price sign after the name is ignored", () => {
+  const items = catalog();
+  const note = "Торговец не покупает этот предмет";
+  assert.equal(items.search(`Видеокарта ${note}`, 50)?.id, "gpu");
+  assert.equal(items.search("Штурмовая винтовка Colt M4A1 5.56x45 Торговeц нe пoкупаeт этот предмет", 50)?.id, "rifle");
+  assert.equal(items.search("Блок питания Торговец не покупаст этот", 50)?.id, "power");
+  assert.equal(items.search("Блок питания Р 55 158", 50)?.id, "power");
+  // A leftover fragment is still not enough to guess from
+  for (const text of [note, `card) ${note}`, `Graphics ${note}`]) {
+    assert.equal(items.search(text, 0), null, text);
+  }
+});
+
 test("unidentified menu text and duplicate IDs do not choose a variant", () => {
   const items = catalog();
   for (const text of ["HIDEOUT", "Убежище", "stash", "Схрон", "Пачка патронов", "M4A1", "Пачка", "pack", "БП", "12345", "Неверная вещь GPU"]) {

@@ -110,7 +110,9 @@ function stripPriceTail(query: string): string {
   const tokens = query.trim().split(/\s+/);
   let end = tokens.length;
   while (end > 1 && /^[0-9oOeEsSiIl]{1,4}$/.test(tokens[end - 1])) end--;
-  if (end > 1 && /^[PР₽€$][0-9a-zA-Zа-яА-Я]{1,6}$/.test(tokens[end - 1])) end--;
+  // The sign can also be read apart from its digits: "Р 55 158"
+  const sign = end < tokens.length ? /^[PР₽€$][0-9a-zA-Zа-яА-Я]{0,6}$/ : /^[PР₽€$][0-9a-zA-Zа-яА-Я]{1,6}$/;
+  if (end > 1 && sign.test(tokens[end - 1])) end--;
   else return query;
   return tokens.slice(0, end).join(" ");
 }
@@ -139,6 +141,17 @@ function withinOneEdit(a: string, b: string): boolean {
     j += 1;
   }
   return true;
+}
+
+// For an item a trader will not buy, that second line is a sentence instead
+// of a price: "Бинт стерильный Торговец не покупает этот предмет". Each word
+// may carry one misread letter.
+function stripTraderNote(query: string): string {
+  const tokens = query.trim().split(/\s+/);
+  const note = ["торговец", "не", "покупает"].map(foldForOcr);
+  const start = tokens.findIndex((_, i) => i > 0 && note.every((word, n) =>
+    withinOneEdit(foldForOcr(tokens[i + n] ?? ""), word)));
+  return start > 0 ? tokens.slice(0, start).join(" ") : query;
 }
 
 export default class Items {
@@ -533,7 +546,8 @@ export default class Items {
     }
   }
 
-  search(searchQuery: string, lowestAcceptableScore = 0): Item {
+  search(query: string, lowestAcceptableScore = 0): Item {
+    const searchQuery = stripTraderNote(query);
     const raw = normalize(searchQuery);
     if (!/[a-zа-яё]/.test(raw) || raw.length < 2) return null;
     if (this.fullNames.has(raw)) return this.getItemById(this.fullNames.get(raw));
@@ -562,7 +576,8 @@ export default class Items {
     }
     // A Russian description reduced to its Latin model number can select
     // the wrong colour, calibre or attachment. Keep MiniSearch English-only.
-    if (/[а-яё]/.test(stripped) || stripped.length < 4) return null;
+    // The trader note is Russian too, whatever is left in front of it.
+    if (searchQuery !== query || /[а-яё]/.test(stripped) || stripped.length < 4) return null;
     const results = this.searchIndex.search(stripped);
     const top = results[0];
     if (!top || top.score <= lowestAcceptableScore ||
