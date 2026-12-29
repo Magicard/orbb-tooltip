@@ -38,7 +38,11 @@ Section "Install"
   ${EndIf}
 
   SetOutPath "$INSTDIR\app"
+!ifdef NSIS_WIN32_MAKENSIS
+  File /r "${APP}\*"
+!else
   File /r "${APP}/*"
+!endif
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\app\ORBBToolTip.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${PRODUCT}"
@@ -50,7 +54,11 @@ SectionEnd
 Section "Uninstall"
   Delete "$SMPROGRAMS\${PRODUCT}.lnk"
   DeleteRegKey HKCU "${UNINSTALL}"
+!ifdef NSIS_WIN32_MAKENSIS
+  !include "${OUTPUT}\uninstall.nsh"
+!else
   !include "${OUTPUT}/uninstall.nsh"
+!endif
   RMDir "$INSTDIR\app"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

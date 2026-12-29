@@ -10,7 +10,7 @@ Preview builds are unsigned. Keep browser and Windows protection on. If either b
 
 ## Building from source
 
-**The existing `lib/ocr/ocr_cpp.exe` is the upstream English-only scanner.** Pulling this branch updates its C++ source and adds the Russian model. The native scanner must be rebuilt before Russian OCR works. Electron Forge packages the scanner it finds on disk.
+**The `lib/ocr/ocr_cpp.exe` in this branch is rebuilt from its C++ source and reads Russian and English.** It and `configure_screen.exe` were compiled with LLVM-MinGW, using the same flags as `scripts/build-windows-ci.sh`. Rebuild them after changing the native source. Electron Forge packages the scanner it finds on disk.
 
 ## Review and test
 

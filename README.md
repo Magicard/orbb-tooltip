@@ -1,5 +1,5 @@
 > **Russian + English tooltip source branch**
-> The upstream scanner executable is English-only. Russian OCR requires rebuilding the native scanner. Read the [Windows build and test notes](WINDOWS-RU.md) first. This fork disables game-log access, the quest panel, its map and TarkovTracker sync. The documentation below describes the original release.
+> The scanner executable in this fork is rebuilt to read Russian and English item names. Read the [Windows build and test notes](WINDOWS-RU.md) first. This fork disables game-log access, the quest panel, its map and TarkovTracker sync. The documentation below describes the original release.
 
 <div align="center">
 
