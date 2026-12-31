@@ -1,0 +1,132 @@
+# Builds, scans and tests the Windows app.
+#
+# To release: push a tag such as v1.5.2-ru.1. The zip and installer are put on
+# a draft release, which stays private until you press Publish on GitHub.
+# Pushes that change the build itself run the same checks without a release.
+name: Windows release
+on:
+  push:
+    tags: ["v*-ru.*"]
+    branches: [main, feature/russian-tooltip-source]
+    paths:
+      - .github/workflows/windows-release.yml
+      - scripts/build-windows-ci.sh
+      - scripts/windows-setup.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Take the version from the tag
+        if: github.ref_type == 'tag'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-ru\.[0-9]+$ ]] || {
+            echo "::error::Tag must look like v1.5.2-ru.1"; exit 1; }
+          echo "ORBB_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Test and package the Windows application
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine64
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --no-save --no-audit --no-fund
+          node -r ts-node/register/transpile-only --test tests/tooltip.cjs
+          npx --no-install tsc --noEmit
+          bash scripts/build-windows-ci.sh
+      # See scripts/check-scan.mjs for the one false positive it accepts
+      - name: Scan the installer and unpacked application
+        shell: bash # with pipefail, so a scanner failure is not hidden by tee
+        run: |
+          electron=$(find ~/.cache/electron -name electron-v32.1.2-win32-x64.zip -print -quit)
+          echo "02dadb152d508ba7ac4371ac84d9e1166cc96a63567022df155b4f1859707b8e  $electron" | sha256sum --check
+          unzip -q "$electron" electron.exe -d "$RUNNER_TEMP/electron"
+          code=0
+          docker run --rm --network none --entrypoint clamscan -v "$PWD/out:/scan:ro" \
+            clamav/clamav:stable -ri --allmatch --max-filesize=500M --max-scansize=1500M \
+            /scan/ORBBToolTip-win32-x64 /scan/setup/ORBBToolTip-RU-Setup-x64.exe | tee scan.log || code=$?
+          [ "$code" -le 1 ] || { echo "::error::Scanner failed"; exit 1; }
+          node scripts/check-scan.mjs scan.log out/ORBBToolTip-win32-x64/ORBBToolTip.exe "$RUNNER_TEMP/electron/electron.exe"
+      - name: Create the portable zip
+        run: |
+          mkdir out/zip
+          mv out/ORBBToolTip-win32-x64 out/zip/ORBBToolTip-RU
+          cd out/zip
+          zip -qr -9 ../setup/ORBBToolTip-RU-Portable-x64.zip ORBBToolTip-RU
+          cd ../setup
+          sha256sum ORBBToolTip-RU-Portable-x64.zip > ORBBToolTip-RU-Portable-x64.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+          path: out/setup/ORBBToolTip-RU-*
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+      - name: Load English and Russian OCR from the zip and the installer
+        shell: pwsh
+        run: |
+          $exe = 'ORBBToolTip-RU-Setup-x64.exe'
+          $zip = 'ORBBToolTip-RU-Portable-x64.zip'
+          foreach ($file in $exe, $zip) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ((Get-Content "$file.sha256") -ne "$hash  $file") { throw "Checksum mismatch: $file" }
+          }
+          $setup = Start-Process ".\$exe" -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Setup failed' }
+          Expand-Archive $zip -DestinationPath portable
+          foreach ($app in "$env:LOCALAPPDATA\Programs\ORBBToolTip-RU\app", "$PWD\portable\ORBBToolTip-RU") {
+            if (!(Test-Path "$app\ORBBToolTip.exe")) { throw "Missing application: $app" }
+            Push-Location "$app\resources\ocr"
+            .\ocr_cpp.exe --check-languages
+            if ($LASTEXITCODE -ne 0) { throw "OCR model check failed: $app" }
+            Pop-Location
+          }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ORBBToolTip-RU-Windows-x64
+      - name: Put the verified files on a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c ./*.sha256
+          cat > notes.md <<'EOF'
+          ORBB ToolTip with Russian and English item recognition, for Windows 10 and 11 x64.
+
+          - **ORBBToolTip-RU-Portable-x64.zip**: extract the whole folder and run `ORBBToolTip.exe`. Needs the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most PCs already have.
+          - **ORBBToolTip-RU-Setup-x64.exe**: installs for the current user and adds the runtime if it is missing.
+
+          These builds are unsigned, so Windows may warn before running them. Compare the file with its `.sha256` if in doubt.
+          EOF
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "::error::$GITHUB_REF_NAME is already published; use a new tag"; exit 1; }
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "ORBB ToolTip RU $GITHUB_REF_NAME" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" ORBBToolTip-RU-* --clobber

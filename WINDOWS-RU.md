@@ -4,7 +4,7 @@ This branch is based on Magicard/orbb-tooltip at `adbdd2056147cc723cb5d289fda463
 
 ## Install the Windows preview
 
-Get `ORBBToolTip-RU-Setup-x64.exe` from the [fork's releases](https://github.com/Lobseer/orb-tooltip-ru/releases). Close any running copy first. The installer adds **ORBB ToolTip RU** to the Start menu and includes both OCR models. If the Visual C++ runtime is missing, Microsoft’s installer opens. Windows Settings → Apps removes ORBB and preserves the shared user settings.
+Get `ORBBToolTip-RU-Setup-x64.exe` from the [fork's releases](https://github.com/Lobseer/orb-tooltip-ru/releases). Exit any running copy first (right-click its tray icon, then Exit). For a copy that needs no installation, get `ORBBToolTip-RU-Portable-x64.zip`, extract the whole folder and run `ORBBToolTip.exe`. The installer adds **ORBB ToolTip RU** to the Start menu and includes both OCR models. If the Visual C++ runtime is missing, Microsoft’s installer opens. Windows Settings → Apps removes ORBB and preserves the shared user settings.
 
 Preview builds are unsigned. Keep browser and Windows protection on. If either blocks a download, leave it blocked and report the exact message and filename.
 
@@ -55,12 +55,27 @@ node scripts/windows-setup.mjs
 
 The installer and checksum are written to `out/setup`. For a clean staging directory set `ORBB_OCR_DIR` to an absolute directory named `ocr` containing the rebuilt helpers, runtime DLLs, language data, notices and scanning configuration. `ORBB_ELECTRON_ZIP_DIR` optionally points Forge to a verified local Electron archive directory. The default paths are unchanged.
 
+### Publish a release
+
+Push a version tag. GitHub Actions then runs the tests, builds the app, scans it with ClamAV, checks both OCR models on Windows and puts the zip, installer and checksums on a draft release.
+
+```powershell
+git tag v1.5.2-ru.1
+git push origin v1.5.2-ru.1
+```
+
+Review the draft on the Releases page and press Publish. Raise the last number for the next release. A published version is never overwritten.
+
 ## First run
 
-1. Close other copies of ORBB. This app shares the upstream settings in `%APPDATA%\tarkov-price-tooltip`. Back up `user-config.json` if needed and keep any API keys private.
+1. Exit other copies of ORBB. This app shares the upstream settings in `%APPDATA%\tarkov-price-tooltip`. Back up `user-config.json` if needed and keep any API keys private.
 2. Enable tooltips in Settings and select the correct market. Use Tarkov in Borderless mode on the primary monitor. ORBB's Frameless Mode only affects its own window.
 3. Hover an item until Tarkov shows its name. Moving the mouse clears the extra tooltip. Both languages use the same scanner with no language switch.
-4. If neither language works, use the original calibration procedure. Hover an item with its tooltip visible, press F6 twice without moving the mouse, wait for completion, then restart ORBB.
+4. If neither language works, use the original calibration procedure. Hover an item with its tooltip visible, press F6 twice without moving the mouse, wait for completion, then choose Exit in the tray menu and start ORBB again.
+
+## Tray icon
+
+Closing or minimizing the window hides it in the tray and the overlay keeps working. Click the icon to bring the window back. Right-click it for Settings and Exit, which is how to quit the app. Starting ORBB again while it is running reopens the same window. The search log does not record items while the window is hidden.
 
 ## Interface language
 
@@ -71,7 +86,7 @@ The app and overlay start in Russian. Switch between Русский and English 
 - Try Видеокарта, Блок питания and equipment containing Latin model codes. Try an English item if available. Check a trader tooltip and one near the right screen edge.
 - Distinguish a missing overlay from a missing flea price. The seasonal feed can have no quote even when the trader value is available. Old quote indicates a scan older than a day or an unknown scan date. No regular PvP prices are substituted.
 - Seasonal flea quotes use the market currency. RUB comparisons use the seasonal trader purchase rate for that currency, with the API base price as a fallback. A missing conversion rate contributes no flea value to totals.
-- Enable Frameless Mode, open Settings again, then turn it off. If necessary close ORBB and set isFrameless to false in user-config.json. Keep your other settings.
+- Enable Frameless Mode, open Settings again, then turn it off. If necessary exit ORBB from the tray and set isFrameless to false in user-config.json. Keep your other settings.
 - If a match is wrong, a cropped picture of the native tooltip and overlay, your resolution and Windows scaling are useful for reproducing it. Avoid including account details.
 
 The fork leaves game-log monitoring, the quest panel, its map and Tracker synchronization disabled. Static quest and hideout requirements still come from tarkov.dev. No game files or game memory are accessed for recognition.

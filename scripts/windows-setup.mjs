@@ -7,6 +7,10 @@ import { resolve, join } from "node:path";
 const app = resolve(process.argv[2] || "out/ORBBToolTip-win32-x64");
 const output = resolve("out/setup");
 const redist = resolve(process.argv[3] || "out/VC_redist.x64.exe");
+// The release workflow passes the tag, e.g. 1.5.2-ru.1 (1.5.2.1 as a file version)
+const version = process.env.ORBB_VERSION || "1.5.2-ru.1";
+const parts = /^(\d+\.\d+\.\d+)-ru\.(\d+)$/.exec(version);
+if (!parts) throw Error("Unexpected version " + version);
 const digest = path => createHash("sha256").update(readFileSync(path)).digest("hex");
 if (digest(redist) !== "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b") {
   throw Error("Expected Microsoft's Visual C++ 14.44.35211 x64 redistributable");
@@ -35,6 +39,7 @@ writeFileSync(join(output, "uninstall.nsh"), commands.join("\n"));
 const prefix = process.platform === "win32" ? "/" : "-";
 execFileSync("makensis", [
   prefix + "DAPP=" + app, prefix + "DOUTPUT=" + output, prefix + "DREDIST=" + redist,
+  prefix + "DVERSION=" + version, prefix + "DFILEVERSION=" + parts[1] + "." + parts[2],
   resolve("scripts/windows-setup.nsi"),
 ], { stdio: "inherit" });
 const name = "ORBBToolTip-RU-Setup-x64.exe";

@@ -9,13 +9,13 @@ Name "${PRODUCT}"
 OutFile "${OUTPUT}/ORBBToolTip-RU-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\ORBBToolTip-RU"
 SetCompressor zlib
-VIProductVersion "1.5.2.1"
+VIProductVersion "${FILEVERSION}"
 VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "FileDescription" "${PRODUCT} Setup"
-VIAddVersionKey "FileVersion" "1.5.2-ru.1"
+VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "ORBB ToolTip contributors"
 !define MUI_ICON "../icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "Install the Russian and English overlay for this Windows user. Close any running copy of ORBB first.$\r$\n$\r$\nIf the Microsoft Visual C++ runtime is missing, its installer will open first."
+!define MUI_WELCOMEPAGE_TEXT "Install the Russian and English overlay for this Windows user. Exit any running copy of ORBB first (right-click its tray icon, then Exit).$\r$\n$\r$\nIf the Microsoft Visual C++ runtime is missing, its installer will open first."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\app\ORBBToolTip.exe"
@@ -46,7 +46,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\app\ORBBToolTip.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.5.2-ru.1"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\app\ORBBToolTip.exe"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
