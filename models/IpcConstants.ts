@@ -42,6 +42,7 @@ export default class IpcConstants {
   static QuestPanelScanStatus = "quest-panel-scan-status";
   static OpenExternal = "open-external";
   static ProfileInfo = "profile-info";
+  static OpenSettings = "open-settings";
   static RequestScreenCalibration = "request-screen-calibration";
   static QuestPanelScanStatusRequest = "quest-panel-scan-status-request";
   static QuestPanelToggleScan = "quest-panel-toggle-scan";

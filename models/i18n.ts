@@ -30,8 +30,8 @@ const RU = {
   "Scanning Single Row Dimensions": "Определение размеров строки",
   "DON'T MOVE YOUR MOUSE": "НЕ ДВИГАЙТЕ МЫШЬ",
   "Configuration Complete": "Калибровка завершена",
-  "PLEASE RESTART THIS APPLICATION TO SAVE CHANGES":
-    "ПЕРЕЗАПУСТИТЕ ПРИЛОЖЕНИЕ, ЧТОБЫ ПРИМЕНИТЬ ИЗМЕНЕНИЯ",
+  "PLEASE RESTART THIS APPLICATION TO SAVE CHANGES (TRAY ICON > EXIT, THEN START IT AGAIN)":
+    "ПЕРЕЗАПУСТИТЕ ПРИЛОЖЕНИЕ, ЧТОБЫ ПРИМЕНИТЬ ИЗМЕНЕНИЯ (ЗНАЧОК В ТРЕЕ > ВЫХОД, ЗАТЕМ ЗАПУСК)",
   "If you are still running into issues, open an issue on GitHub (Settings > help).":
     "Если проблема осталась, сообщите о ней на GitHub (Настройки > Справка).",
   "LVL {n}": "УР. {n}",
@@ -49,6 +49,10 @@ const RU = {
   Market: "Барахолка",
   Trader: "Торговец",
   "n/a": "нет",
+
+  // Tray menu
+  "Open ORBB ToolTip": "Открыть ORBB ToolTip",
+  Exit: "Выход",
 
   // Settings
   Settings: "Настройки",

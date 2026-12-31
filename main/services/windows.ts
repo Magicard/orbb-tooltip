@@ -9,6 +9,10 @@ import path from "path";
 import { app } from "electron";
 import { isDev } from "../../utils";
 
+export function appIconPath(): string {
+  return path.join(isDev() ? app.getAppPath() : process.resourcesPath, "icon.ico");
+}
+
 export async function openMainWindow(
   webpackEntry: string,
   preloadEntry: string
@@ -28,9 +32,7 @@ export async function openMainWindow(
     autoHideMenuBar: true,
     transparent: userConfig.isFrameless,
     title: "ORBB ToolTip",
-    icon: isDev()
-      ? path.join(app.getAppPath(), "icon.ico")
-      : path.join(process.resourcesPath, "icon.ico"),
+    icon: appIconPath(),
   };
 
   const win = new BrowserWindow(config);

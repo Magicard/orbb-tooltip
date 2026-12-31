@@ -107,6 +107,11 @@ export default function PriceList() {
     );
   }, []);
 
+  // Settings in the tray menu
+  useEffect(() => {
+    window.electron.receive(IpcConstants.OpenSettings, () => setShowSettings(true));
+  }, []);
+
   useCanAnimate({ respectMotionPreference: false });
 
   // Load user config on mount
@@ -337,7 +342,7 @@ export default function PriceList() {
         <div className="flex flex-col h-full justify-center items-center text-center">
           <h2 className="text-base font-bold mb-2">{t("Configuration Complete")}</h2>
           <p className="text-sm text-red-500 font-bold mb-2">
-            {t("PLEASE RESTART THIS APPLICATION TO SAVE CHANGES")}
+            {t("PLEASE RESTART THIS APPLICATION TO SAVE CHANGES (TRAY ICON > EXIT, THEN START IT AGAIN)")}
           </p>
           <p className="text-sm">
             {t("If you are still running into issues, open an issue on GitHub (Settings > help).")}

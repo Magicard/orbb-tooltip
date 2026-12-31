@@ -3,16 +3,15 @@ import {
   BrowserWindow,
   globalShortcut,
   ipcMain,
-  Menu,
   net,
   protocol,
   screen,
   session,
   shell,
-  Tray,
 } from "electron";
 import { pathToFileURL } from "url";
-import { openMainWindow } from "./services/windows";
+import { appIconPath, openMainWindow } from "./services/windows";
+import AppTray from "./services/tray";
 import Items from "../models/Items";
 import TooltipWindow from "../models/TooltipWindow";
 import OCRProcess from "../models/OCRProcess";
@@ -28,6 +27,7 @@ import {
   UserConfig,
   ENABLE_PROGRESS,
   getGameMode,
+  getLanguage,
   DEFAULT_QUEST_PANEL_HOTKEY,
   DEFAULT_QUEST_SCAN_HOTKEY,
   DEFAULT_MAP_HOTKEY,
@@ -43,6 +43,7 @@ import { ammoChartUrl } from "../models/ammoCharts";
 import koffi from "koffi";
 
 let mainWindow: BrowserWindow;
+let appTray: AppTray | null = null;
 
 // Hotkey registration functions
 function registerHotkeys(userConfig: UserConfig) {
@@ -55,7 +56,7 @@ function registerHotkeys(userConfig: UserConfig) {
       if (mainWindow.isVisible()) {
         mainWindow.hide();
       } else {
-        mainWindow.show();
+        appTray?.showWindow();
       }
     });
   }
@@ -95,7 +96,7 @@ function registerHotkeys(userConfig: UserConfig) {
   screenCalibrationStep = () => {
       console.log("On step ", screenConfigureStep);
       if (!mainWindow.isVisible()) {
-        mainWindow.show();
+        appTray?.showWindow();
       }
 
       if (screenConfigureStep === 0) {
@@ -470,10 +471,18 @@ try {
     app.quit();
   }
 
+  // With the window in the tray, starting the app again must bring it back
+  // rather than add a second scanner and overlay
+  const isFirstInstance = isDev() || app.requestSingleInstanceLock();
+  if (!isFirstInstance) app.quit();
+  app.on("second-instance", () => appTray?.showWindow());
+
   // Better performance when a menu is not needed
   // Menu.setApplicationMenu(null);
 
   app.on("ready", async () => {
+    if (!isFirstInstance) return;
+
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
         responseHeaders: {
@@ -509,8 +518,8 @@ try {
 
     const userConfig = getUserConfigData();
 
-    const quitOnClose = () => app.quit();
-    mainWindow.on("close", quitOnClose);
+    appTray = new AppTray(() => mainWindow, appIconPath(), getLanguage(userConfig));
+    appTray.attach(mainWindow);
 
     // openMainWindow resolves after the page has loaded, so waiting for
     // ready-to-show here would usually miss the event - apply directly
@@ -1247,28 +1256,6 @@ try {
     };
     startItemsFetch();
 
-    // FOR SOME REASON THESE BREAK THE APP WHEN PACKAGED |||||||||||||||||||||||||||||| WARNING
-    // const tray = new Tray(path.join(app.getAppPath(), "/favicon.ico"));
-
-    // const contextMenu = Menu.buildFromTemplate([
-    //   {
-    //     role: "about",
-    //     label: "Tarkov Price Checker",
-    //     icon: path.join(app.getAppPath(), "/favicon-16x16.png"),
-    //     enabled: false,
-    //   },
-    //   {
-    //     type: "separator",
-    //   },
-    //   {
-    //     role: "quit",
-    //     label: "Quit App",
-    //   },
-    // ]);
-
-    // tray.setToolTip("Tarkov Price Checker");
-    // tray.setContextMenu(contextMenu);
-
     // Register hotkeys based on user config
     const hotkeyUserConfig = getUserConfigData();
     registerHotkeys(hotkeyUserConfig);
@@ -1530,6 +1517,7 @@ try {
       (_event, userConfig: UserConfig) => {
         const previous = getUserConfigData();
         setUserConfigData(userConfig);
+        appTray?.setLanguage(getLanguage(userConfig));
         if (ocr) ocr.lowestAcceptableScore = userConfig.lowestAcceptableScore ?? 50;
         const tokenChanged = ENABLE_PROGRESS && (
           (userConfig.tarkovTrackerApiToken ?? "") !== (previous.tarkovTrackerApiToken ?? ""));
@@ -1610,12 +1598,11 @@ try {
           MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY
         );
         mainWindow = next;
-        next.on("close", quitOnClose);
+        appTray.attach(next);
         ocr?.setPriceListWindow(next);
         if (items?.itemsAreLoaded()) next.webContents.send(IpcConstants.ItemsDatabaseReady);
         if (tooltipWindow) next.webContents.send(IpcConstants.TooltipsReady);
         if (getUserConfigData().enableAlwaysOnTop) new AlwaysOnTopProcess().initialize();
-        old.removeListener("close", quitOnClose);
         old.destroy();
         return true;
       }
@@ -1649,7 +1636,7 @@ try {
             if (mainWindow.isVisible()) {
               mainWindow.hide();
             } else {
-              mainWindow.show();
+              appTray?.showWindow();
             }
           });
         } else {
@@ -1734,7 +1721,7 @@ try {
           globalShortcut.register("F6", () => {
             console.log("On step ", screenConfigureStep);
             if (!mainWindow.isVisible()) {
-              mainWindow.show();
+              appTray?.showWindow();
             }
 
             if (screenConfigureStep === 0) {

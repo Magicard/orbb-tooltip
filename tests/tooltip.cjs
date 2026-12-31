@@ -151,6 +151,48 @@ test("trader, quest and hideout names load in both languages and fall back to En
   assert.equal(taskName("ru", items.getItemById("a").tasks[1]), "Верстак 2");
 });
 
+test("closing or minimizing hides to the tray, Exit quits, and without a tray closing quits", (t) => {
+  const { EventEmitter } = require("node:events");
+  const key = require.resolve("electron");
+  const old = require.cache[key];
+  t.after(() => { if (old) require.cache[key] = old; else delete require.cache[key]; });
+  let menu, trayFails = false, quits = 0;
+  const app = Object.assign(new EventEmitter(), { quit: () => { quits++; app.emit("before-quit"); } });
+  class Tray extends EventEmitter {
+    constructor() { super(); if (trayFails) throw Error("no tray"); }
+    setToolTip() {}
+    setContextMenu(value) { menu = value; }
+  }
+  require.cache[key] = { exports: { app, Tray, Menu: { buildFromTemplate: (template) => template } } };
+  const AppTray = require("../main/services/tray").default;
+  const start = () => {
+    const calls = [];
+    const win = Object.assign(new EventEmitter(), { minimized: false, isDestroyed: () => false,
+      isMinimized: () => win.minimized, webContents: { send: (channel) => calls.push(channel) } });
+    for (const name of ["hide", "show", "focus", "restore"]) win[name] = () => calls.push(name);
+    const tray = new AppTray(() => win, "icon.ico", "ru");
+    tray.attach(win);
+    const close = () => { let prevented = false; win.emit("close", { preventDefault: () => { prevented = true; } }); return prevented; };
+    return { calls, win, tray, close };
+  };
+  const { calls, win, tray, close } = start();
+  assert.equal(close(), true);
+  win.emit("minimize");
+  assert.deepEqual(calls.splice(0), ["hide", "hide"]);
+  win.minimized = true;
+  menu.find(item => item.label === "Настройки").click();
+  assert.deepEqual(calls.splice(0), ["restore", "show", "focus", "open-settings"]);
+  tray.setLanguage("en");
+  assert.deepEqual(menu.map(item => item.label), ["Open ORBB ToolTip", "Settings", undefined, "Exit"]);
+  assert.equal(quits, 0);
+  menu.find(item => item.label === "Exit").click();
+  assert.equal(quits, 1);
+  assert.equal(close(), false);
+  trayFails = true;
+  assert.equal(start().close(), false);
+  assert.equal(quits, 2);
+});
+
 test("language setting, placeholders and number grouping", () => {
   assert.equal(getLanguage({}), "ru");
   assert.equal(getLanguage({ language: "en" }), "en");
